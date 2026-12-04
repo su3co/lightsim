@@ -550,3 +550,19 @@ SFWM ring description (``ring_source`` task) from three resonances
 escape efficiencies ``(idler, pump, signal)``, ring length (m), group
 index and waveguide nonlinear parameter (1/(W m)).
 
+### `waveguide_spdc(pump, signal, idler, length: 'float', d_eff: 'float', area: 'float | None' = None, region=None, period: 'float | None' = None) -> 'dict'`
+
+SPDC waveguide description (``waveguide_source`` task) from the three
+guided modes: objects with ``freq``, ``neff`` and ``n_group`` (the modes
+of ``lightsim.fem.solve_modes``, whose group index holds the dispersion
+of the materials, or of ``CrossSection.solve(..., group_index=True)``),
+or dicts with ``freq_hz``, ``neff`` and ``ng``.
+
+``length``: poled length (m); ``d_eff``: effective nonlinear coefficient
+(m/V; ``2 d33 / pi`` for first-order quasi-phase matching); ``area``:
+effective area of the overlap of the three modes (m^2), or ``region``,
+the nonlinear region(s) of the mesh, from which
+``lightsim.fem.overlap_area`` computes it for finite-element modes of
+one mesh; ``period``: poling period (m), by default the one that
+phase-matches the three modes.
+

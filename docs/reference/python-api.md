@@ -7393,17 +7393,31 @@ eps_from(mesh, wavelength, index=None, eps=None)
 
 Per-triangle permittivity (M, 4) = (eps_xx, eps_yy, eps_xy, eps_zz), complex.
 
-`eps`: a dict `{region or material: value}` or a per-triangle array; a value is a scalar, `(eps_xx, eps_yy, eps_zz)` (diagonal) or `(eps_xx, eps_yy, eps_xy, eps_zz)`. `index`: the same with refractive indices (scalars). Otherwise, and for regions missing from a dict, the index comes from lightsim's material library at `wavelength`.
+`eps`: a dict `{region or material: value}` or a per-triangle array; a value is a scalar, `(eps_xx, eps_yy, eps_zz)` (diagonal), `(eps_xx, eps_yy, eps_xy, eps_zz)`, a 3 x 3 tensor in the axes (x, y, propagation) that does not couple the propagation direction to the plane, or a function of the wavelength (m) that returns one of these, such as `lightsim.xsection.uniaxial` for a crystal. `index`: the same with refractive indices (scalars, or functions of the wavelength). Otherwise, and for regions missing from a dict, the index comes from lightsim's material library at `wavelength`.
 
 ### `lightsim.fem.modes.FemMode`
 
 ```text
-FemMode(neff, freq, te_fraction, E, H, info, *, mesh, problem, x, beta, ints)
+FemMode(
+    neff,
+    freq,
+    te_fraction,
+    E,
+    H,
+    info,
+    *,
+    mesh,
+    problem,
+    x,
+    beta,
+    ints,
+    group_energy=None,
+)
 ```
 
 A mode of `solve_modes` (a `lightsim.modes.Mode`).
 
-Extra attributes: `mesh`, `group_index` (from the field energy; material dispersion not included; also stored as `n_group`) and `power` (W, 1 after normalisation). `beta` (1/m) is the eigenvalue of the finite-element problem, `wavelength` and `effective_area()` (m^2, `(int |E|^2)^2 / int |E|^4`) are those of every `lightsim.modes.Mode`.
+Extra attributes: `mesh`, `group_index` (stored energy over power, with the dispersion of the materials that come from the library or are given as functions of the wavelength: the electric energy is weighted with `d(omega eps)/d omega`; also stored as `n_group`) and `power` (W, 1 after normalisation). `beta` (1/m) is the eigenvalue of the finite-element problem, `wavelength` and `effective_area()` (m^2, `(int |E|^2)^2 / int |E|^4`) are those of every `lightsim.modes.Mode`.
 
 ### `lightsim.fem.modes.FemMode.beta`
 
@@ -7526,6 +7540,30 @@ Waveguide modes of a cross-section mesh.
 - `keep_pml_modes` (bool): With a PML, modes with more than half of `int |E|^2` inside the layers (PML and radiation modes) are dropped unless this is True; a bend makes the outer cladding look like a high index, so give `n_guess` near the expected index (e.g. the straight guide's).
 
 Returns a list of `FemMode`, sorted by decreasing Re(neff) (possibly fewer than `num_modes` when PML modes were dropped).
+
+### `lightsim.fem.modes.three_wave_overlap`
+
+```text
+three_wave_overlap(pump, signal, idler, region, weight=None, components='xxx')
+```
+
+Overlap of three modes of one mesh in a second-order medium.
+
+`pump` is the wave of the highest frequency (`f_pump = f_signal + f_idler`: the second harmonic in second-harmonic generation, the sum in sum-frequency generation, the pump of parametric down-conversion), all three solved on the same mesh. `region`: the region or material name(s) where the medium is nonlinear. The integrand is `sum_abc weight[a][b][c] E_pump,a conj(E_signal,b) conj(E_idler,c)` with a, b, c over (x, y, propagation); `components` names one product instead (`"xxx"`: three fields along x, as the TE modes of an x-cut film that use `d33`). For a crystal, give `weight` as its nonlinear tensor in these axes divided by the coefficient the result is referred to.
+
+Returns `overlap` (complex, V^3/m for modes of 1 W) and `norms`, a (3, 4) array with, per mode, `int |E_x|^2`, `int |E_y|^2`, `int |E_z|^2` over the mesh and the power (W).
+
+### `lightsim.fem.modes.overlap_area`
+
+```text
+overlap_area(pump, signal, idler, region, component='x')
+```
+
+Effective area (m^2) of a second-order interaction of three modes,
+
+`A = prod_j int |E_j|^2 dA / |int_region E_pump conj(E_signal) conj(E_idler) dA|^2`,
+
+with one field component of each mode (the scalar approximation for modes of one polarisation: `"x"` for TE modes). The first integrals run over the whole cross-section, the last over the nonlinear `region` (names of regions or materials). It is the area in the efficiency of second-harmonic and sum-frequency generation and in the pair rate of parametric down-conversion (`lightsim.quantum.lightsim_bridge.waveguide_spdc`).
 
 ## `lightsim.fem.gplugins`
 

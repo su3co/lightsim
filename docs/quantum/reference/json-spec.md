@@ -29,7 +29,7 @@ Complex numbers are `[re, im]`; complex matrices are `{"re": rows, "im": rows}`.
 
 | key | meaning |
 |---|---|
-| `circuit` | the circuit (below); optional for tasks that need none (`gate`, `ring_source`) |
+| `circuit` | the circuit (below); optional for tasks that need none (`gate`, `ring_source`, `waveguide_source`) |
 | `frequency` / `frequencies` | Hz; or `wavelength` / `wavelengths` in m; default 1550 nm |
 | `tasks` | list of tasks, run in order, each at every frequency |
 
@@ -197,6 +197,35 @@ ancillas, herald patterns with corrections, detectors, target; see
 Returns `mean_pairs`, `purity`, `schmidt_number`, `schmidt_coefficients`,
 `heralded` (herald and coincidence probabilities, heralding efficiency,
 heralded and marginal g2) and, with `"jsa": true`, the JSA on its grids.
+
+### `waveguide_source`
+
+```json
+{"type": "waveguide_source",
+ "waveguide": {"f_signal": 3.795e14, "f_idler": 1.934e14,
+               "n_pump": 1.977, "n_signal": 1.782, "n_idler": 1.543,
+               "ng_pump": 2.511, "ng_signal": 2.217, "ng_idler": 1.806,
+               "length": 3e-3, "d_eff": 17.2e-12, "area": 1.02e-12},
+ "power": 35e-6,
+ "pulse": {"energy": 35e-15, "duration": 50e-12},
+ "eta_signal": 0.126, "eta_idler": 0.0136}
+```
+
+Spontaneous parametric down-conversion in a quasi-phase-matched waveguide
+(see [Sources](../guide/sources.md)); the pump is at `f_signal + f_idler`,
+`period` in `waveguide` sets a poling period other than the phase-matched
+one. Always returns `pump_frequency`, `poling_period`, `qpm_period`,
+`bandwidth` (Hz), `walk_off` (s) and `pair_rate_per_watt`; with `power` (W)
+the `pair_rate` of a continuous-wave pump; with `spectrum`, a list of signal
+frequencies, the `spectral_rate_per_watt` there (pairs per second, hertz and
+watt); with `pulse`, `mean_pairs` per pulse, `mean_pairs_quasi_cw` (the
+continuous-wave rate per watt times the energy), `purity`, `schmidt_number`,
+`schmidt_coefficients`, `heralded` with the arm efficiencies `eta_signal`
+and `eta_idler`, the number of Schmidt modes kept for it and the share of
+the pairs they hold (`schmidt_modes`, `schmidt_weight`), and, with
+`"jsa": true`, the JSA. `points`, `span_signal` and `span_idler` (Hz) set
+the JSA grids; by default they reach eight zeros of the pair spectrum on
+each side and resolve the pump.
 
 ## Sweeps
 

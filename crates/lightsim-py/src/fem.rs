@@ -536,14 +536,19 @@ fn fem_locate<'py>(
     Ok(out.into_pyarray(py).into_any())
 }
 
-fn mode_problem(mesh: &Mesh, eps: &PyReadonlyArrayDyn<Complex64>, k0: f64, pec_edges: Vec<usize>, pml: Option<([f64; 4], [f64; 4], f64)>, bend: Option<(f64, f64)>) -> PyResult<ModeProblem> {
+/// A permittivity per triangle from an (M, 4) array.
+fn eps_rows(mesh: &Mesh, eps: &PyReadonlyArrayDyn<Complex64>) -> PyResult<Vec<[Complex64; 4]>> {
     let ev: Vec<Complex64> = eps.as_array().iter().copied().collect();
     if ev.len() != 4 * mesh.n_tris() {
         return Err(PyValueError::new_err(format!("eps must be (M, 4) complex: (eps_xx, eps_yy, eps_xy, eps_zz) per triangle; got {} values for {} triangles", ev.len(), mesh.n_tris())));
     }
+    Ok(ev.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect())
+}
+
+fn mode_problem(mesh: &Mesh, eps: &PyReadonlyArrayDyn<Complex64>, k0: f64, pec_edges: Vec<usize>, pml: Option<([f64; 4], [f64; 4], f64)>, bend: Option<(f64, f64)>) -> PyResult<ModeProblem> {
     Ok(ModeProblem {
         k0,
-        eps: ev.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect(),
+        eps: eps_rows(mesh, eps)?,
         pml: pml.map(|(inner, thickness, strength)| Pml { inner, thickness, strength }),
         bend,
         pec_edges,
@@ -553,9 +558,12 @@ fn mode_problem(mesh: &Mesh, eps: &PyReadonlyArrayDyn<Complex64>, k0: f64, pec_e
 /// Full-vectorial modes (Nedelec / P1). `eps` (M, 4) complex. Returns
 /// `beta` (nev,) complex, `x` (nev, ndof) complex DOF vectors (edges then
 /// nodes) and `integrals` (nev, 6): power, int |Ex|^2, int |Ey|^2,
-/// int |E|^2, int |E|^4, energy (see `ModeProblem::integrals`).
+/// int |E|^2, int |E|^4, energy (see `ModeProblem::integrals`). With
+/// `eps_group` (M, 4), the group permittivity `d(omega eps)/d omega`, also
+/// `group_energy` (nev,): the stored energy in dispersive materials
+/// (`ModeProblem::energy`).
 #[pyfunction]
-#[pyo3(signature = (nodes, tris, tags, eps, k0, nev, n_guess, pec_edges, pml=None, bend=None, tol=1e-10))]
+#[pyo3(signature = (nodes, tris, tags, eps, k0, nev, n_guess, pec_edges, pml=None, bend=None, tol=1e-10, eps_group=None))]
 #[allow(clippy::too_many_arguments)]
 fn fem_modes<'py>(
     py: Python<'py>,
@@ -570,14 +578,20 @@ fn fem_modes<'py>(
     pml: Option<([f64; 4], [f64; 4], f64)>,
     bend: Option<(f64, f64)>,
     tol: f64,
+    eps_group: Option<PyReadonlyArrayDyn<Complex64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let mesh = mesh_from(&nodes, &tris, &tags, None)?;
     let p = mode_problem(&mesh, &eps, k0, pec_edges, pml, bend)?;
-    let (modes, ints) = py
+    let group = match &eps_group {
+        Some(g) => Some(eps_rows(&mesh, g)?),
+        None => None,
+    };
+    let (modes, ints, energy) = py
         .compute(|| -> anyhow::Result<_> {
             let modes = p.solve(&mesh, nev, n_guess, tol)?;
             let ints: Vec<[f64; 6]> = modes.iter().map(|(b, x)| p.integrals(&mesh, *b, x)).collect();
-            Ok((modes, ints))
+            let energy: Option<Vec<f64>> = group.as_ref().map(|g| modes.iter().map(|(b, x)| p.energy(&mesh, *b, x, g)).collect());
+            Ok((modes, ints, energy))
         })
         .map_err(err)?;
     let n = p.n_dofs(&mesh);
@@ -586,6 +600,66 @@ fn fem_modes<'py>(
     let xs: Vec<Complex64> = modes.iter().flat_map(|m| m.1.iter().copied()).collect();
     d.set_item("x", xs.into_pyarray(py).reshape(vec![modes.len(), n])?)?;
     d.set_item("integrals", arr2(py, ints.into_iter().flatten().collect(), 6)?)?;
+    if let Some(e) = energy {
+        d.set_item("group_energy", e.into_pyarray(py))?;
+    }
+    Ok(d)
+}
+
+/// The overlap of three modes of one mesh in a second-order medium
+/// (`lightsim_fem::maxwell::three_wave`). `eps`, `k0`, `beta`, `x`: one per
+/// mode, the wave of the highest frequency first; `nonlinear` (M,): whether
+/// each triangle is nonlinear; `weight` (27,): the weight of each product
+/// of field components, `weight[9 a + 3 b + c]` for `E1_a conj(E2_b)
+/// conj(E3_c)`. Returns `overlap` (complex) and `norms` (3, 4): per mode
+/// int |Ex|^2, int |Ey|^2, int |Ez|^2 and the power.
+#[pyfunction]
+#[pyo3(signature = (nodes, tris, tags, eps, k0, beta, x, nonlinear, weight, pml=None))]
+#[allow(clippy::too_many_arguments)]
+fn fem_three_wave<'py>(
+    py: Python<'py>,
+    nodes: PyReadonlyArrayDyn<f64>,
+    tris: PyReadonlyArrayDyn<i64>,
+    tags: PyReadonlyArrayDyn<i64>,
+    eps: Vec<PyReadonlyArrayDyn<Complex64>>,
+    k0: [f64; 3],
+    beta: [(f64, f64); 3],
+    x: Vec<PyReadonlyArrayDyn<Complex64>>,
+    nonlinear: PyReadonlyArrayDyn<bool>,
+    weight: Vec<f64>,
+    pml: Option<([f64; 4], [f64; 4], f64)>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mesh = mesh_from(&nodes, &tris, &tags, None)?;
+    if eps.len() != 3 || x.len() != 3 {
+        return Err(PyValueError::new_err("three modes are needed: eps and x take three arrays each"));
+    }
+    if weight.len() != 27 {
+        return Err(PyValueError::new_err("weight takes 27 values (3 x 3 x 3)"));
+    }
+    let mask: Vec<bool> = nonlinear.as_array().iter().copied().collect();
+    if mask.len() != mesh.n_tris() {
+        return Err(PyValueError::new_err(format!("nonlinear has {} values for {} triangles", mask.len(), mesh.n_tris())));
+    }
+    let mut problems = Vec::with_capacity(3);
+    let mut vectors = Vec::with_capacity(3);
+    for j in 0..3 {
+        let p = mode_problem(&mesh, &eps[j], k0[j], vec![], pml, None)?;
+        let v: Vec<Complex64> = x[j].as_array().iter().copied().collect();
+        if v.len() != p.n_dofs(&mesh) {
+            return Err(PyValueError::new_err("a mode vector has the wrong length for this mesh (the three modes must be solved on one mesh)"));
+        }
+        problems.push(p);
+        vectors.push(v);
+    }
+    let mut w = [[[0.0; 3]; 3]; 3];
+    for (q, v) in weight.iter().enumerate() {
+        w[q / 9][(q / 3) % 3][q % 3] = *v;
+    }
+    let b = |j: usize| Complex64::new(beta[j].0, beta[j].1);
+    let r = py.compute(|| lightsim_fem::maxwell::three_wave(&mesh, [(&problems[0], b(0), &vectors[0][..]), (&problems[1], b(1), &vectors[1][..]), (&problems[2], b(2), &vectors[2][..])], &mask, &w));
+    let d = PyDict::new(py);
+    d.set_item("overlap", r.overlap)?;
+    d.set_item("norms", arr2(py, r.norms.iter().flatten().copied().collect(), 4)?)?;
     Ok(d)
 }
 
@@ -665,6 +739,7 @@ fn fem_mode_fields<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fem_modes, m)?)?;
     m.add_function(wrap_pyfunction!(fem_mode_fields, m)?)?;
+    m.add_function(wrap_pyfunction!(fem_three_wave, m)?)?;
     m.add_function(wrap_pyfunction!(fem_locate, m)?)?;
     m.add_function(wrap_pyfunction!(fem_mesh, m)?)?;
     m.add_function(wrap_pyfunction!(fem_mesh_info, m)?)?;

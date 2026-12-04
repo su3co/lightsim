@@ -56,9 +56,87 @@ The modes are `FemMode` objects, a subclass of `lightsim.Mode`: `neff`,
 `info["u_nodes"]`, `info["v_nodes"]`) as for the FD solver, and in
 addition `fields(x, y)` (E in V/m and H in A/m for 1 W anywhere),
 `quadrature()`, `calculate_overlap`, `calculate_confinement_factor`,
-`group_index` (field energy; material dispersion not included),
-`effective_area()` and `loss_db_per_m`. Materials missing from `index` come
-from lightsim's material library at the wavelength.
+`group_index`, `effective_area()` and `loss_db_per_m`. Materials missing
+from `index` come from lightsim's material library at the wavelength.
+
+The group index is the stored energy over the power, with the electric
+energy weighted by `d(omega eps)/d omega`: it holds the dispersion of every
+material that comes from the library or is given as a function of the
+wavelength, and equals `neff - lambda d neff / d lambda`. A material given
+as a number has no dispersion.
+
+## Crystals and three-wave mixing
+
+A value of `eps` may be a function of the wavelength that returns a
+permittivity: `lightsim.xsection.uniaxial(n_o, n_e, optic_axis)` gives the
+tensor of a uniaxial crystal in the axes (x, y, propagation). An x-cut
+lithium niobate film with the light along the crystal's y axis has its optic
+axis across the guide, so that TE modes see the extraordinary index. The
+rib below is the periodically poled waveguide of S. Oh et al.,
+arXiv:2611.37921 (150 nm film in silica, 70 nm etch, 1 um wide at the top,
+60 degree sidewalls), at the wavelengths of its down-conversion, 523.5 nm
+into 790 nm and 1550 nm; the paper reports the effective indices 1.977,
+1.782 and 1.543 and the group indices 2.511, 2.217 and 1.806.
+
+```python
+import math
+from lightsim import fem
+from lightsim.xsection import uniaxial
+
+um, nm = 1e-6, 1e-9
+film, etch, top = 150 * nm, 70 * nm, 1.0 * um
+base = top + 2 * etch / math.tan(math.radians(60))
+g = fem.Geometry()
+g.add(fem.Rectangle(-3 * um, -2 * um, 3 * um, 0.0), "box", "SiO2", mesh_order=5)
+g.add(fem.Rectangle(-3 * um, 0.0, 3 * um, 1.65 * um), "clad", "SiO2", mesh_order=6)
+g.add(fem.Rectangle(-3 * um, 0.0, 3 * um, film - etch), "slab", "LN", size=30 * nm, mesh_order=2)
+g.add(fem.Trapezoid(0.0, base, top, film - etch, film), "core", "LN", size=20 * nm, mesh_order=1)
+mesh = g.mesh(default_size=0.12 * um)
+
+crystal = uniaxial("LiNbO3_o", "LiNbO3_e", (1.0, 0.0, 0.0))
+te = {}
+for lam in (523.5 * nm, 790 * nm, 1550 * nm):
+    modes = fem.solve_modes(mesh, lam, num_modes=3, eps={"LN": crystal}, n_guess=2.24)
+    te[lam] = next(m for m in modes if m.te_fraction > 0.5)
+    print(f"{lam / nm:7.1f} nm  neff {te[lam].neff.real:.4f}  ng {te[lam].group_index:.4f}")
+pump, signal, idler = te.values()
+area = fem.overlap_area(pump, signal, idler, ["slab", "core"])
+print(f"overlap area {area / um**2:.3f} um^2")
+```
+
+```text
+  523.5 nm  neff 1.9763  ng 2.5093
+  790.0 nm  neff 1.7809  ng 2.2161
+ 1550.0 nm  neff 1.5379  ng 1.7947
+overlap area 1.259 um^2
+```
+
+`overlap_area(pump, signal, idler, region)` is the effective area of a
+second-order interaction of three modes of one mesh,
+`prod_j int |E_j|^2 dA / |int E_p E_s* E_i* dA|^2`, with one field component
+of each mode (x for TE modes; `component=`), the last integral over the
+nonlinear `region`. `three_wave_overlap` returns the integral itself for any
+product of components or a whole nonlinear tensor (`weight=`), with the
+norms and the power of each mode. With the area, the three modes give a
+down-conversion source: its poling period, bandwidth and pair rate
+([Sources](../quantum/guide/sources.md)).
+
+```python
+from lightsim.quantum import run
+from lightsim.quantum.lightsim_bridge import waveguide_spdc
+
+source = waveguide_spdc(pump, signal, idler, length=3e-3, d_eff=2 * 27e-12 / math.pi, area=area)
+r = run({"tasks": [{"type": "waveguide_source", "waveguide": source, "power": 35e-6}]})["results"][0]
+print(f"period {r['poling_period'] / um:.3f} um, bandwidth {r['bandwidth'] / 1e9:.0f} GHz, "
+      f"walk-off {r['walk_off'] * 1e12:.1f} ps, {r['pair_rate'] / 1e6:.0f} MHz at 35 uW")
+```
+
+```text
+period 1.886 um, bandwidth 210 GHz, walk-off 7.2 ps, 79 MHz at 35 uW
+```
+
+The paper has 1.9 um, 216 GHz, 7.0 ps and about 100 MHz with its area of
+1.02 um^2.
 
 ## A mode as an FDTD source
 

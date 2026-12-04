@@ -40,7 +40,7 @@ GPU kernels):
 | `fock` | `amplitude`, `probability`, `distribution`, `distribution_no_loss`, `slos_probabilities`, `evolve`, `measure`, `solve`, `Ket`, `Density`, `Channel`, `Mask` |
 | `spectral` | `Grid`, `Photon` (`gaussian`, `lorentzian`, `pure`, `mixed`), `Photons::from_gram`, `GridCircuit`, `probability`, `distribution`, `hom` |
 | `gaussian` | `Gaussian` (ops, `pnr_probability`, `threshold_distribution`, `homodyne_*`, `heterodyne_*`, `fidelity`), `squeezing_spectrum`, `RingSqueezer` |
-| `sources` | `RingSfwm::jsa`, `pairs_time_domain`, `cw_pair_rate`, `spdc_waveguide`, `Jsa` (`schmidt`, `heralded_signal`, `gaussian_model`), `heralded_statistics`, `Emitter` |
+| `sources` | `RingSfwm::jsa`, `pairs_time_domain`, `cw_pair_rate`, `WaveguideSpdc` (`qpm_period`, `bandwidth`, `walk_off`, `spectral_rate`, `cw_pair_rate`, `jsa`), `spdc_waveguide`, `Jsa` (`schmidt`, `heralded_signal`, `gaussian_model`), `heralded_statistics`, `Emitter` |
 | `detectors` | `Detector`, `Resolution`, `measured_rate`, `window_efficiency` |
 | `gates` | `Gate`, `characterise`, `apply`, `library::*` |
 | `permanent`, `hafnian` | `permanent`, `glynn`, `ryser`, `permanent_repeated`, `permanent_batch`, `hafnian`, `loop_hafnian`, `torontonian` |

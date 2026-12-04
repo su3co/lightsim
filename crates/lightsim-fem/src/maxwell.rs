@@ -401,6 +401,114 @@ impl ModeProblem {
             .into_iter()
             .fold([0.0; 6], add)
     }
+
+    /// The energy integral of [`ModeProblem::integrals`] (its sixth value),
+    /// `int (E* . Re(eps) E + |eta0 H|^2) / 4`, with the permittivity `eps`
+    /// per triangle in the electric term. With the group permittivity
+    /// `d(omega eps) / d omega` this is the energy a mode stores per unit
+    /// length in dispersive materials, and its ratio to the power is the
+    /// group index with material dispersion.
+    pub fn energy(&self, mesh: &Mesh, beta: C, x: &[C], eps: &[[C; 4]]) -> f64 {
+        let rule = quadrature::triangle(4);
+        let per_tri = |t: usize| {
+            let tri = mesh.tris[t];
+            let area = mesh.area(t);
+            let mut acc = 0.0;
+            for (l, w) in rule.points.iter().zip(&rule.weights) {
+                let p = point(mesh, &tri, l);
+                if let Some(pml) = &self.pml && !pml.inside(p) {
+                    continue;
+                }
+                let (e, h) = self.fields(mesh, t, l, beta, x);
+                let [exx, eyy, exy, ezz] = eps[t];
+                let ee = (e[0].conj() * (exx * e[0] + exy * e[1]) + e[1].conj() * (exy * e[0] + eyy * e[1]) + e[2].conj() * ezz * e[2]).re;
+                let hh = h[0].norm_sqr() + h[1].norm_sqr() + h[2].norm_sqr();
+                acc += 0.25 * (ee + hh) * w * area;
+            }
+            acc
+        };
+        crate::sparse::pieces(mesh.n_tris(), 1024, |lo, hi| (lo..hi).map(per_tri).sum::<f64>()).into_iter().sum()
+    }
+}
+
+/// The point of triangle `tri` at barycentric coordinates `l`.
+fn point(mesh: &Mesh, tri: &[usize; 3], l: &[f64; 3]) -> [f64; 2] {
+    [
+        l[0] * mesh.nodes[tri[0]][0] + l[1] * mesh.nodes[tri[1]][0] + l[2] * mesh.nodes[tri[2]][0],
+        l[0] * mesh.nodes[tri[0]][1] + l[1] * mesh.nodes[tri[1]][1] + l[2] * mesh.nodes[tri[2]][1],
+    ]
+}
+
+/// What three modes of one mesh give a second-order process (sum- and
+/// difference-frequency generation, parametric down-conversion).
+#[derive(Clone, Debug)]
+pub struct ThreeWave {
+    /// `sum_abc weight[a][b][c] int E1_a conj(E2_b) conj(E3_c) dA` over the
+    /// triangles of the nonlinear region (a, b, c: x, y, z).
+    pub overlap: C,
+    /// Per mode: `int |E_x|^2`, `int |E_y|^2`, `int |E_z|^2` over the whole
+    /// mesh outside the absorbing layers, and the power
+    /// `1/2 Re int (E x H*)_z` (with H = eta0 H).
+    pub norms: [[f64; 4]; 3],
+}
+
+/// The overlap of three modes of one mesh in a second-order medium, by
+/// quadrature of degree 6 (the fields are of first order, their triple
+/// product of third). `modes`: the problem (wavenumber, permittivity) of
+/// each mode with its propagation constant and vector, the first being the
+/// wave of the highest frequency; `nonlinear`: per triangle, whether the
+/// medium is nonlinear there; `weight`: the weight of each product of field
+/// components (for three fields along x, only `weight[0][0][0] = 1`; for a
+/// crystal, its nonlinear tensor in the axes of the cross-section divided
+/// by the coefficient the result is to be referred to).
+pub fn three_wave(mesh: &Mesh, modes: [(&ModeProblem, C, &[C]); 3], nonlinear: &[bool], weight: &[[[f64; 3]; 3]; 3]) -> ThreeWave {
+    let rule = quadrature::triangle(6);
+    let zero = C::new(0.0, 0.0);
+    let per_tri = |t: usize| {
+        let tri = mesh.tris[t];
+        let area = mesh.area(t);
+        let (mut ov, mut norms) = (zero, [[0.0; 4]; 3]);
+        for (l, w) in rule.points.iter().zip(&rule.weights) {
+            let p = point(mesh, &tri, l);
+            let dv = w * area;
+            let mut e3 = [[zero; 3]; 3];
+            for (j, (problem, beta, x)) in modes.iter().enumerate() {
+                let (e, h) = problem.fields(mesh, t, l, *beta, x);
+                e3[j] = e;
+                if problem.pml.as_ref().is_none_or(|m| m.inside(p)) {
+                    for a in 0..3 {
+                        norms[j][a] += e[a].norm_sqr() * dv;
+                    }
+                    norms[j][3] += 0.5 * (e[0] * h[1].conj() - e[1] * h[0].conj()).re * dv;
+                }
+            }
+            if nonlinear[t] {
+                for a in 0..3 {
+                    for b in 0..3 {
+                        for c in 0..3 {
+                            if weight[a][b][c] != 0.0 {
+                                ov += e3[0][a] * e3[1][b].conj() * e3[2][c].conj() * weight[a][b][c] * dv;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (ov, norms)
+    };
+    // (partial sums over fixed pieces of triangles, added in order: the same bits for any number of threads)
+    let add = |a: (C, [[f64; 4]; 3]), b: (C, [[f64; 4]; 3])| {
+        let mut n = a.1;
+        for j in 0..3 {
+            for q in 0..4 {
+                n[j][q] += b.1[j][q];
+            }
+        }
+        (a.0 + b.0, n)
+    };
+    let start = (zero, [[0.0; 4]; 3]);
+    let (overlap, norms) = crate::sparse::pieces(mesh.n_tris(), 1024, |lo, hi| (lo..hi).map(per_tri).fold(start, add)).into_iter().fold(start, add);
+    ThreeWave { overlap, norms }
 }
 
 #[cfg(test)]
@@ -497,5 +605,37 @@ mod tests {
             "TE fraction {}",
             ints[1] / (ints[1] + ints[2])
         );
+        // the energy with the problem's own permittivity is the sixth integral, and with a group
+        // permittivity twice as large in the core it grows by the electric energy of the core
+        let own = p.energy(&mesh, modes[0].0, &modes[0].1, &p.eps);
+        assert!((own - ints[5]).abs() < 1e-12 * ints[5], "{own} vs {}", ints[5]);
+        let twice: Vec<[C; 4]> = mesh.tags.iter().zip(&p.eps).map(|(&t, e)| if t == 1 { [e[0] * 2.0, e[1] * 2.0, e[2] * 2.0, e[3] * 2.0] } else { *e }).collect();
+        assert!(p.energy(&mesh, modes[0].0, &modes[0].1, &twice) > 1.2 * own);
+        // The overlap of the mode with itself twice, against the profile of the slab: E = cos(kx y)
+        // in the core and cos(u) exp(-g (|y| - d/2)) outside (u = kx d/2), uniform over the width w.
+        // Area = (int E^2)^3 / (int_core E^3)^2 = w I2^3 / I3^2 with I2 = d/2 + sin(2u)/(2 kx) +
+        // cos^2(u)/g and I3 = (2/kx) (sin u - sin^3(u)/3).
+        let kx = k0 * (n1 * n1 - exact * exact).sqrt();
+        let g = k0 * (exact * exact - n2 * n2).sqrt();
+        let u = kx * d / 2.0;
+        let i2 = d / 2.0 + (2.0 * u).sin() / (2.0 * kx) + u.cos().powi(2) / g;
+        let i3 = 2.0 / kx * (u.sin() - u.sin().powi(3) / 3.0);
+        let area = w * i2.powi(3) / (i3 * i3);
+        let core: Vec<bool> = mesh.tags.iter().map(|&t| t == 1).collect();
+        let mut xxx = [[[0.0; 3]; 3]; 3];
+        xxx[0][0][0] = 1.0;
+        let m = (&p, modes[0].0, &modes[0].1[..]);
+        let r = three_wave(&mesh, [m, m, m], &core, &xxx);
+        let got = r.norms[0][0].powi(3) / r.overlap.norm_sqr();
+        assert!((got - area).abs() < 2e-3 * area, "overlap area {got} vs {area}");
+        // the three modes are one: the same norms, and the power of the first integral
+        assert!(r.norms[1] == r.norms[0] && r.norms[2] == r.norms[0]);
+        assert!((r.norms[0][0] - ints[1]).abs() < 1e-9 * ints[1] && (r.norms[0][3] - ints[0]).abs() < 1e-9 * ints[0].abs());
+        // outside the nonlinear region nothing is counted, and other components of this mode give nothing
+        let none = vec![false; mesh.n_tris()];
+        assert_eq!(three_wave(&mesh, [m, m, m], &none, &xxx).overlap, C::new(0.0, 0.0));
+        let mut yyy = [[[0.0; 3]; 3]; 3];
+        yyy[1][1][1] = 1.0;
+        assert!(three_wave(&mesh, [m, m, m], &core, &yyy).overlap.norm() < 1e-6 * r.overlap.norm());
     }
 }

@@ -7,6 +7,21 @@
   unless the device was named several times, `vulkan:0,0`). An integrated
   GPU that shares the machine's memory can use all of it: 2.1 billion cells
   on a Radeon 8065S.
+- Finite-element modes: the group index holds the dispersion of the
+  materials (the electric energy is weighted with `d(omega eps)/d omega`);
+  before, it left it out, which is 9 % of the group index of a lithium
+  niobate film at 523 nm. A permittivity may be a function of the wavelength
+  or a 3 x 3 tensor (`lightsim.xsection.uniaxial` for a crystal).
+  `fem.overlap_area` and `fem.three_wave_overlap` integrate the product of
+  three modes over the nonlinear region: the effective area of
+  second-harmonic generation and of parametric down-conversion.
+- Quantum sources: `WaveguideSpdc` (task `waveguide_source`,
+  `lightsim_bridge.waveguide_spdc`) gives the poling period, the bandwidth,
+  the walk-off, the pair rate and the pair number per pulse of a
+  quasi-phase-matched waveguide in absolute terms, from its three guided
+  modes, with the JSA and the heralding statistics. Its test reproduces the
+  source of S. Oh et al., arXiv:2611.37921 (1.9 um, 216 GHz, 7.0 ps, 100 MHz
+  at 35 uW).
 - The command refuses a command that does not exist and an option no command
   has (exit status 2, nothing runs). Before, a misspelt `--device` ran the
   simulation on the default device, and a misspelt command printed the usage

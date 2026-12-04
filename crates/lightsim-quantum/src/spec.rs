@@ -554,6 +554,83 @@ pub fn run_task(task: &Value, circuit: &Circuit, f: f64) -> Result<Value> {
                 out["jsa"] = json!({"signal_frequencies": jsa.grid_s.freqs, "idler_frequencies": jsa.grid_i.freqs, "amplitude": mat_json(&jsa.amp)});
             }
         }
+        "waveguide_source" => {
+            let wg: crate::sources::WaveguideSpdc = serde_json::from_value(
+                task.get("waveguide")
+                    .cloned()
+                    .ok_or_else(|| err("waveguide_source needs waveguide"))?,
+            )?;
+            out["pump_frequency"] = json!(wg.f_pump());
+            out["poling_period"] = json!(wg.period.unwrap_or_else(|| wg.qpm_period()));
+            out["qpm_period"] = json!(wg.qpm_period());
+            out["bandwidth"] = json!(wg.bandwidth());
+            out["walk_off"] = json!(wg.walk_off());
+            out["pair_rate_per_watt"] = json!(wg.cw_pair_rate(1.0));
+            if let Some(p) = task.get("power").and_then(|x| x.as_f64()) {
+                out["pair_rate"] = json!(wg.cw_pair_rate(p));
+            }
+            if let Some(freqs) = task.get("spectrum").and_then(|x| x.as_array()) {
+                // pairs per second and hertz for one watt, at the signal frequencies given
+                let rate: Vec<f64> = freqs
+                    .iter()
+                    .filter_map(|f| f.as_f64())
+                    .map(|f| wg.spectral_rate(1.0, f))
+                    .collect();
+                out["spectral_rate_per_watt"] = json!(rate);
+            }
+            if let Some(pulse) = task.get("pulse") {
+                let pulse: crate::sources::Pulse = serde_json::from_value(pulse.clone())?;
+                // by default the grids reach eight zeros of the pair spectrum on each side
+                let wide = 16.0 * wg.bandwidth() / crate::sources::SINC2_FWHM;
+                let span_s = task
+                    .get("span_signal")
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(wide);
+                let span_i = task
+                    .get("span_idler")
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(wide);
+                // and resolve the pump spectrum with a step of 0.45 of its width
+                let fine =
+                    (span_s.max(span_i) / (0.45 * pulse.spectral_width())).ceil() as usize + 1;
+                let n = task
+                    .get("points")
+                    .and_then(|x| x.as_u64())
+                    .map_or(fine.max(101), |n| n as usize);
+                let jsa = wg.jsa(&pulse, n, span_s, span_i)?;
+                let s = jsa.schmidt();
+                let eta_s = task
+                    .get("eta_signal")
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(1.0);
+                let eta_i = task
+                    .get("eta_idler")
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(1.0);
+                // The pairs of a waveguide spread over many Schmidt modes, with a long tail (the
+                // phase matching is a sinc): by default the statistics keep the modes that hold
+                // 95 % of the pairs, 120 at most, and the result says which share they hold.
+                let weight = |k: usize| s.lambdas.iter().take(k).map(|l| l * l).sum::<f64>();
+                let kmax = match task.get("schmidt_modes").and_then(|x| x.as_u64()) {
+                    Some(k) => (k as usize).clamp(1, s.lambdas.len()),
+                    None => (1..=s.lambdas.len().min(120))
+                        .find(|&k| weight(k) >= 0.95)
+                        .unwrap_or(s.lambdas.len().min(120)),
+                };
+                let h = crate::sources::heralded_statistics(&jsa, kmax, eta_s, eta_i, 0.0, 0.0);
+                out["schmidt_modes"] = json!(kmax);
+                out["schmidt_weight"] = json!(weight(kmax));
+                out["mean_pairs"] = json!(jsa.mean_pairs);
+                out["mean_pairs_quasi_cw"] = json!(wg.cw_pair_rate(1.0) * pulse.energy);
+                out["purity"] = json!(s.purity);
+                out["schmidt_number"] = json!(s.k);
+                out["schmidt_coefficients"] = json!(s.lambdas.iter().take(10).collect::<Vec<_>>());
+                out["heralded"] = serde_json::to_value(&h)?;
+                if task.get("jsa").and_then(|x| x.as_bool()).unwrap_or(false) {
+                    out["jsa"] = json!({"signal_frequencies": jsa.grid_s.freqs, "idler_frequencies": jsa.grid_i.freqs, "amplitude": mat_json(&jsa.amp)});
+                }
+            }
+        }
         s => return Err(err(format!("unknown task type {s}"))),
     }
     if let Some(id) = task.get("id") {
@@ -801,6 +878,62 @@ mod tests {
         assert!(
             (r["results"][3]["success_probability"].as_f64().unwrap() - 1.0 / 9.0).abs() < 1e-12
         );
+    }
+
+    #[test]
+    fn waveguide_source_document() {
+        // the periodically poled waveguide of arXiv:2611.37921, a task without a circuit
+        let c = crate::circuit::C0;
+        let doc = json!({
+            "tasks": [{
+                "type": "waveguide_source",
+                "waveguide": {
+                    "f_signal": c / 790e-9, "f_idler": c / 1550e-9,
+                    "n_pump": 1.977, "n_signal": 1.782, "n_idler": 1.543,
+                    "ng_pump": 2.511, "ng_signal": 2.217, "ng_idler": 1.806,
+                    "length": 3e-3, "d_eff": 17.2e-12, "area": 1.02e-12
+                },
+                "power": 35e-6,
+                "spectrum": [c / 790e-9, c / 790e-9 + 108e9],
+                "pulse": {"energy": 35e-15, "duration": 50e-12},
+                "eta_signal": 0.126, "eta_idler": 0.0136
+            }]
+        });
+        let r = run(&doc, std::path::Path::new("."), &mut |_| {}).unwrap();
+        let t = &r["results"][0];
+        let f = |k: &str| t[k].as_f64().unwrap();
+        assert!(
+            (f("poling_period") - 1.898e-6).abs() < 2e-9 && f("poling_period") == f("qpm_period")
+        );
+        assert!(
+            (f("bandwidth") - 215.5e9).abs() < 1e9 && (f("walk_off") - 7.05e-12).abs() < 0.05e-12
+        );
+        assert!(
+            (f("pair_rate") - 100e6).abs() < 2e6
+                && (f("pair_rate") / f("pair_rate_per_watt") - 35e-6).abs() < 1e-12
+        );
+        let s = t["spectral_rate_per_watt"].as_array().unwrap();
+        assert!((s[1].as_f64().unwrap() / s[0].as_f64().unwrap() - 0.5).abs() < 0.01);
+        // a tenth of a pair per pulse; the herald is the idler, whose path loses the most
+        assert!(
+            (f("mean_pairs_quasi_cw") - 0.1).abs() < 0.002
+                && f("mean_pairs") < f("mean_pairs_quasi_cw")
+                && f("mean_pairs") > 0.98 * f("mean_pairs_quasi_cw")
+        );
+        assert!(f("schmidt_number") > 10.0);
+        let h = &t["heralded"];
+        // (a herald also coincides with the photon of another pair of the same pulse: the efficiency
+        // of the signal path, 0.126, plus about a tenth of it at a tenth of a pair per pulse)
+        let eff = h["heralding_efficiency"].as_f64().unwrap();
+        assert!(eff > 0.126 && eff < 0.14, "{eff}");
+        // the statistics hold the Schmidt modes with 95 % of the pairs
+        let (modes, share) = (t["schmidt_modes"].as_u64().unwrap(), f("schmidt_weight"));
+        assert!(
+            modes > 24 && modes <= 120 && (0.95..0.96).contains(&share),
+            "{modes} modes, {share}"
+        );
+        let heralds = h["p_herald"].as_f64().unwrap() / (0.0136 * f("mean_pairs") * share);
+        assert!((heralds - 1.0).abs() < 0.01, "{heralds}");
     }
 
     #[test]

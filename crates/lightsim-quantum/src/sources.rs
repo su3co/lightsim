@@ -5,8 +5,11 @@
 //!   pulse and the ring's resonances (frequencies, loaded Q and escape
 //!   efficiencies, which lightsim's harmonic inversion gives), with the pair
 //!   number per pulse in absolute terms from the waveguide nonlinearity; and
-//!   of spontaneous parametric down-conversion in a straight waveguide
-//!   (pump envelope times phase matching, pair number given). From the JSA:
+//!   of spontaneous parametric down-conversion in a quasi-phase-matched
+//!   waveguide ([`WaveguideSpdc`]: poling period, bandwidth, pair rate and
+//!   pair number per pulse in absolute terms from the guided modes, the
+//!   nonlinear coefficient and the overlap area of the modes;
+//!   [`spdc_waveguide`] gives the shape alone). From the JSA:
 //!   Schmidt decomposition, purity, heralded single-photon spectral states
 //!   (for interference with [`crate::spectral`]), heralding efficiency, and
 //!   multi-pair statistics through a Gaussian (two-mode-squeezed Schmidt
@@ -28,6 +31,10 @@ const ZERO: C64 = C64::new(0.0, 0.0);
 
 /// Reduced Planck constant (J s).
 pub const HBAR: f64 = 1.054_571_817e-34;
+/// Vacuum permittivity (F/m).
+pub const EPS0: f64 = 8.854_187_812_8e-12;
+/// Full width at half maximum of `sinc^2(pi u)` in `u`.
+pub const SINC2_FWHM: f64 = 0.885_892_941_378_9;
 
 /// A joint spectral amplitude on signal and idler grids: `amp[(i, j)]` at
 /// `(grid_s.freqs[i], grid_i.freqs[j])`, normalised so that
@@ -256,6 +263,14 @@ pub struct Pulse {
     pub detuning: f64,
 }
 
+impl Pulse {
+    /// Full width at half maximum (Hz) of the power spectrum of the
+    /// transform-limited pulse, `2 ln 2 / (pi duration)`.
+    pub fn spectral_width(&self) -> f64 {
+        2.0 * 2.0f64.ln() / (PI * self.duration)
+    }
+}
+
 impl RingSfwm {
     fn kappa(f: f64, q: f64) -> f64 {
         PI * f / q
@@ -428,6 +443,180 @@ impl RingSfwm {
         let np = 2.0 * kep * p / (HBAR * 2.0 * PI * self.f_pump * kp * kp);
         let g = self.g();
         g * g * np * np * 4.0 * kes * kei / (2.0 * ks * ki * (ks + ki))
+    }
+}
+
+/// Spontaneous parametric down-conversion in a quasi-phase-matched
+/// waveguide, from its guided modes as a mode solver gives them (effective
+/// and group indices at the three centre frequencies, the effective area of
+/// their overlap in the nonlinear material) and the nonlinear coefficient.
+/// The pump is at `f_signal + f_idler`.
+///
+/// To first order in the dispersion the phase mismatch of a signal at
+/// `f_s` and a pump at `f_p` (the idler at `f_p - f_s`) is
+///
+/// `dbeta = dbeta_0 + (2 pi / c) [(ng_p - ng_i) (f_p - f_p0) - (ng_s - ng_i) (f_s - f_s0)]`,
+///
+/// with `dbeta_0 = (2 pi / c) (n_p f_p0 - n_s f_s0 - n_i f_i0) - 2 pi / period`.
+/// In the low-gain regime a pump of power `P` gives, per unit of signal
+/// frequency, `G L^2 sinc^2(dbeta L / 2)` pairs per second with
+/// `G = 2 d_eff^2 w_s w_i P / (eps0 c^3 n_p n_s n_i A)` (the square of the
+/// parametric gain per length; `w = 2 pi f`): the rate of Fiorentino et al.,
+/// Opt. Express 15, 7479 (2007), for a waveguide.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WaveguideSpdc {
+    /// Signal and idler centre frequencies (Hz).
+    pub f_signal: f64,
+    pub f_idler: f64,
+    /// Effective indices of the pump, signal and idler modes.
+    pub n_pump: f64,
+    pub n_signal: f64,
+    pub n_idler: f64,
+    /// Group indices of the three modes.
+    pub ng_pump: f64,
+    pub ng_signal: f64,
+    pub ng_idler: f64,
+    /// Length of the poled waveguide (m).
+    pub length: f64,
+    /// Effective nonlinear coefficient (m/V): `2 d33 / pi` for first-order
+    /// quasi-phase matching with half of each period inverted.
+    pub d_eff: f64,
+    /// Effective area of the overlap of the three modes (m^2),
+    /// `prod_j int |E_j|^2 dA / |int E_p E_s* E_i* dA|^2` with the last
+    /// integral over the nonlinear material.
+    pub area: f64,
+    /// Poling period (m); without it, the period that phase-matches the
+    /// centre frequencies ([`WaveguideSpdc::qpm_period`]).
+    #[serde(default)]
+    pub period: Option<f64>,
+}
+
+impl WaveguideSpdc {
+    /// Pump frequency (Hz).
+    pub fn f_pump(&self) -> f64 {
+        self.f_signal + self.f_idler
+    }
+
+    /// The first-order poling period (m) that phase-matches the centre
+    /// frequencies: `1 / (n_p / lambda_p - n_s / lambda_s - n_i / lambda_i)`.
+    pub fn qpm_period(&self) -> f64 {
+        crate::circuit::C0
+            / (self.n_pump * self.f_pump()
+                - self.n_signal * self.f_signal
+                - self.n_idler * self.f_idler)
+    }
+
+    /// Phase mismatch (rad/m) of a signal at `f_s` with a pump at `f_p`
+    /// (Hz), with the poling period of the waveguide.
+    pub fn mismatch(&self, f_s: f64, f_p: f64) -> f64 {
+        let c = crate::circuit::C0;
+        let centre = 2.0 * PI / self.qpm_period()
+            - 2.0 * PI / self.period.unwrap_or_else(|| self.qpm_period());
+        centre
+            + 2.0 * PI / c
+                * ((self.ng_pump - self.ng_idler) * (f_p - self.f_pump())
+                    - (self.ng_signal - self.ng_idler) * (f_s - self.f_signal))
+    }
+
+    /// Full width at half maximum (Hz) of the pair spectrum of a
+    /// monochromatic pump, `0.886 c / (L |ng_s - ng_i|)`.
+    pub fn bandwidth(&self) -> f64 {
+        SINC2_FWHM * crate::circuit::C0 / (self.length * (self.ng_signal - self.ng_idler).abs())
+    }
+
+    /// Temporal walk-off (s) of the pump from the slower-matched of the two
+    /// photons over the length, `(L / c) max(|ng_p - ng_s|, |ng_p - ng_i|)`:
+    /// a pump pulse much longer than this acts as a continuous wave.
+    pub fn walk_off(&self) -> f64 {
+        self.length / crate::circuit::C0
+            * (self.ng_pump - self.ng_signal)
+                .abs()
+                .max((self.ng_pump - self.ng_idler).abs())
+    }
+
+    /// `G / P` (1/(W m^2)): the square of the parametric gain per length for
+    /// one watt of pump.
+    pub fn gain_per_watt(&self) -> f64 {
+        let c = crate::circuit::C0;
+        let (ws, wi) = (2.0 * PI * self.f_signal, 2.0 * PI * self.f_idler);
+        2.0 * self.d_eff * self.d_eff * ws * wi
+            / (EPS0 * c * c * c * self.n_pump * self.n_signal * self.n_idler * self.area)
+    }
+
+    /// Pairs per second and per hertz of signal frequency at `f_s`, for a
+    /// monochromatic pump of power `p` (W) at the pump centre frequency.
+    pub fn spectral_rate(&self, p: f64, f_s: f64) -> f64 {
+        let x = 0.5 * self.mismatch(f_s, self.f_pump()) * self.length;
+        let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
+        self.gain_per_watt() * p * self.length * self.length * sinc * sinc
+    }
+
+    /// Pair generation rate (pairs/s) for a continuous-wave pump of power
+    /// `p` (W): the integral of [`WaveguideSpdc::spectral_rate`] over the
+    /// signal frequency, `G L c / |ng_s - ng_i|`.
+    pub fn cw_pair_rate(&self, p: f64) -> f64 {
+        self.gain_per_watt() * p * self.length * crate::circuit::C0
+            / (self.ng_signal - self.ng_idler).abs()
+    }
+
+    /// JSA of a Gaussian pump pulse (energy, intensity FWHM duration; its
+    /// detuning shifts the pump from `f_signal + f_idler`) on `n x n` grids
+    /// of widths `span_s`, `span_i` (Hz) around the centre frequencies:
+    ///
+    /// `psi(f_s, f_i) = sqrt(G / P) L a(f_s + f_i) sinc(dbeta L / 2) exp(i dbeta L / 2)`,
+    ///
+    /// with `|a(f)|^2` the energy spectrum of the pulse (J/Hz). The mean pair
+    /// number per pulse, `int |psi|^2 df_s df_i`, is absolute; for a pulse
+    /// much longer than the walk-off it is the continuous-wave rate per watt
+    /// times the pulse energy, when the grids hold the whole spectrum (its
+    /// tails fall as the inverse square of the distance from the centre).
+    /// The grids must resolve the pump spectrum, which is much narrower than
+    /// the pairs': a spacing above half its width
+    /// ([`Pulse::spectral_width`]) is refused.
+    pub fn jsa(&self, pulse: &Pulse, n: usize, span_s: f64, span_i: f64) -> Result<Jsa> {
+        if n < 3 {
+            return Err(Error::Invalid("JSA grid needs at least 3 points".into()));
+        }
+        let step = span_s.max(span_i) / (n - 1) as f64;
+        if step > 0.5 * pulse.spectral_width() {
+            let need = (span_s.max(span_i) / (0.5 * pulse.spectral_width())).ceil() as usize + 1;
+            return Err(Error::Invalid(format!(
+                "the JSA grids do not resolve the pump spectrum ({:.3e} Hz wide, grid step {step:.3e} Hz): {need} points or more are needed for these spans",
+                pulse.spectral_width()
+            )));
+        }
+        let gs = Grid::uniform(self.f_signal, span_s, n);
+        let gi = Grid::uniform(self.f_idler, span_i, n);
+        // field envelope exp(-t^2 / (2 tau^2)): energy spectrum E 2 sqrt(pi) tau exp(-(2 pi tau)^2 (f - f_p)^2)
+        let tau = pulse.duration / (2.0 * (2.0f64.ln()).sqrt());
+        let fp = self.f_pump() + pulse.detuning;
+        let pump = |f: f64| {
+            (pulse.energy * 2.0 * PI.sqrt() * tau).sqrt()
+                * (-0.5 * (2.0 * PI * tau * (f - fp)).powi(2)).exp()
+        };
+        let pref = self.gain_per_watt().sqrt() * self.length;
+        let mut amp = Mat::zeros(n, n);
+        let mut mu = 0.0;
+        for i in 0..n {
+            for j in 0..n {
+                let f = gs.freqs[i] + gi.freqs[j];
+                let x = 0.5 * self.mismatch(gs.freqs[i], f) * self.length;
+                let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
+                amp[(i, j)] = C64::from_polar(pref * pump(f) * sinc, x);
+                mu += amp[(i, j)].norm_sqr() * gs.weights[i] * gi.weights[j];
+            }
+        }
+        if mu.is_nan() || mu <= 0.0 {
+            return Err(Error::Invalid(
+                "the JSA grids hold none of the pair spectrum".into(),
+            ));
+        }
+        Ok(Jsa {
+            grid_s: gs,
+            grid_i: gi,
+            amp: amp / C64::new(mu.sqrt(), 0.0),
+            mean_pairs: mu,
+        })
     }
 }
 
@@ -617,6 +806,120 @@ mod tests {
         let cw = r.cw_pair_rate(p_peak) * tau * (PI / 2.0).sqrt();
         let td = r.pairs_time_domain(&pulse, 40000);
         assert!((td - cw).abs() / cw < 0.02, "td {td} vs cw {cw}");
+    }
+
+    /// The waveguide of S. Oh et al., arXiv:2611.37921 (thin-film lithium
+    /// niobate, 523.5 nm -> 790 nm + 1550 nm), with the indices of the paper.
+    fn tfln() -> WaveguideSpdc {
+        let c = crate::circuit::C0;
+        WaveguideSpdc {
+            f_signal: c / 790e-9,
+            f_idler: c / 1550e-9,
+            n_pump: 1.977,
+            n_signal: 1.782,
+            n_idler: 1.543,
+            ng_pump: 2.511,
+            ng_signal: 2.217,
+            ng_idler: 1.806,
+            length: 3e-3,
+            d_eff: 2.0 * 27e-12 / PI,
+            area: 1.02e-12,
+            period: None,
+        }
+    }
+
+    #[test]
+    fn waveguide_spdc_reproduces_a_published_design() {
+        let w = tfln();
+        // the numbers of the paper: period 1.9 um, bandwidth 216 GHz, walk-off 7.0 ps, about 100 MHz at 35 uW
+        assert!(
+            (w.qpm_period() - 1.9e-6).abs() < 0.01e-6,
+            "period {}",
+            w.qpm_period()
+        );
+        assert!(
+            (w.bandwidth() - 216e9).abs() < 1.5e9,
+            "bandwidth {}",
+            w.bandwidth()
+        );
+        assert!(
+            (w.walk_off() - 7.0e-12).abs() < 0.1e-12,
+            "walk-off {}",
+            w.walk_off()
+        );
+        let rate = w.cw_pair_rate(35e-6);
+        assert!((rate - 100e6).abs() < 2e6, "rate {rate}");
+        // the closed form is the integral of the spectrum (its tails fall as 1/f^2: 2000 half-widths leave 1e-3)
+        let half = w.bandwidth();
+        let (n, span) = (400_001, 4000.0 * half);
+        let df = span / (n - 1) as f64;
+        let sum: f64 = (0..n)
+            .map(|k| w.spectral_rate(35e-6, w.f_signal - span / 2.0 + k as f64 * df))
+            .sum::<f64>()
+            * df;
+        assert!(
+            (sum - rate).abs() / rate < 2e-3,
+            "integral {sum} vs closed form {rate}"
+        );
+        // half of the peak at half the width from the centre
+        let peak = w.spectral_rate(1.0, w.f_signal);
+        assert!((w.spectral_rate(1.0, w.f_signal + 0.5 * half) / peak - 0.5).abs() < 1e-9);
+        // a period that is off moves the spectrum and leaves the rate
+        let off = WaveguideSpdc {
+            period: Some(1.0005 * w.qpm_period()),
+            ..w.clone()
+        };
+        assert!(off.spectral_rate(1.0, off.f_signal) < 0.9 * peak);
+        assert_eq!(off.cw_pair_rate(1.0), w.cw_pair_rate(1.0));
+    }
+
+    #[test]
+    fn waveguide_spdc_pairs_per_pulse() {
+        // a pulse seven times longer than the walk-off: the pair number is the continuous-wave rate per watt times the energy
+        let w = tfln();
+        let pulse = Pulse {
+            energy: 35e-15,
+            duration: 50e-12,
+            detuning: 0.0,
+        };
+        // grids along the phase-matching curve: the pump is 9 GHz wide, the pairs 216 GHz
+        let jsa = w.jsa(&pulse, 1601, 4.0e12, 4.0e12).unwrap();
+        let cw = w.cw_pair_rate(1.0) * pulse.energy;
+        // (the grids hold the spectrum out to about eight of its zeros on each side: 98.7 % of the pairs)
+        assert!(
+            jsa.mean_pairs < cw && jsa.mean_pairs > 0.98 * cw,
+            "pairs {} vs {cw}",
+            jsa.mean_pairs
+        );
+        // 35 fJ per pulse at 1 GHz is 35 uW: a tenth of a pair per pulse
+        assert!((cw - 0.1).abs() < 0.002, "{cw}");
+        // many spectral modes: the pump is much narrower than the phase matching
+        let s = jsa.schmidt();
+        assert!(s.k > 10.0, "Schmidt number {}", s.k);
+        // twice the energy, twice the pairs
+        let twice = w
+            .jsa(
+                &Pulse {
+                    energy: 70e-15,
+                    ..pulse.clone()
+                },
+                1601,
+                4.0e12,
+                4.0e12,
+            )
+            .unwrap();
+        assert!((twice.mean_pairs / jsa.mean_pairs - 2.0).abs() < 1e-9);
+        // grids too coarse for the pump (8.8 GHz wide) are refused, with the number of points that would do
+        assert!((pulse.spectral_width() - 8.83e9).abs() < 0.01e9);
+        let e = w
+            .jsa(&pulse, 401, 4.0e12, 4.0e12)
+            .err()
+            .expect("a coarse grid")
+            .to_string();
+        assert!(
+            e.contains("do not resolve the pump") && e.contains("908 points"),
+            "{e}"
+        );
     }
 
     #[test]

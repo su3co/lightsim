@@ -10,7 +10,9 @@ components:
 * :func:`ring_component` builds an all-pass ring from harmonic-inversion
   resonances (``lightsim.resonance.harminv``) and an escape efficiency;
 * :func:`ring_sfwm` builds the SFWM source description of a ring from three
-  resonances (idler, pump, signal).
+  resonances (idler, pump, signal);
+* :func:`waveguide_spdc` builds the SPDC source description of a
+  quasi-phase-matched waveguide from its three guided modes.
 """
 
 from __future__ import annotations
@@ -52,3 +54,47 @@ def ring_sfwm(idler, pump, signal, escapes, length: float, ng: float, gamma: flo
         "escape_pump": ep, "escape_signal": es, "escape_idler": ei,
         "length": length, "ng": ng, "gamma": gamma,
     }
+
+
+def waveguide_spdc(pump, signal, idler, length: float, d_eff: float, area: float | None = None, region=None, period: float | None = None) -> dict:
+    """SPDC waveguide description (``waveguide_source`` task) from the three
+    guided modes: objects with ``freq``, ``neff`` and ``n_group`` (the modes
+    of ``lightsim.fem.solve_modes``, whose group index holds the dispersion
+    of the materials, or of ``CrossSection.solve(..., group_index=True)``),
+    or dicts with ``freq_hz``, ``neff`` and ``ng``.
+
+    ``length``: poled length (m); ``d_eff``: effective nonlinear coefficient
+    (m/V; ``2 d33 / pi`` for first-order quasi-phase matching); ``area``:
+    effective area of the overlap of the three modes (m^2), or ``region``,
+    the nonlinear region(s) of the mesh, from which
+    ``lightsim.fem.overlap_area`` computes it for finite-element modes of
+    one mesh; ``period``: poling period (m), by default the one that
+    phase-matches the three modes.
+    """
+
+    def get(m, key, attr):
+        if isinstance(m, dict):
+            return float(m[key])
+        v = getattr(m, attr)
+        if v is None:
+            raise ValueError(f"the mode at {m.freq:.4g} Hz has no {attr}: solve it with the group index")
+        return float(v.real if hasattr(v, "real") else v)
+
+    if area is None:
+        if region is None:
+            raise ValueError("give the overlap area of the three modes, or the nonlinear region to compute it from")
+        from lightsim.fem import overlap_area  # noqa: PLC0415
+
+        area = overlap_area(pump, signal, idler, region)
+    fs, fi, fp = (get(m, "freq_hz", "freq") for m in (signal, idler, pump))
+    if abs(fs + fi - fp) > 2e-3 * fp:
+        raise ValueError(f"the pump is not at the sum of signal and idler: {fp:.6g} Hz against {fs + fi:.6g} Hz")
+    out = {
+        "f_signal": fs, "f_idler": fi,
+        "n_pump": get(pump, "neff", "neff"), "n_signal": get(signal, "neff", "neff"), "n_idler": get(idler, "neff", "neff"),
+        "ng_pump": get(pump, "ng", "n_group"), "ng_signal": get(signal, "ng", "n_group"), "ng_idler": get(idler, "ng", "n_group"),
+        "length": float(length), "d_eff": float(d_eff), "area": float(area),
+    }
+    if period is not None:
+        out["period"] = float(period)
+    return out

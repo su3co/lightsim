@@ -49,6 +49,83 @@ def test_mode_object_and_profile_for_fdtd():
     assert prof["dims"] == fd.profile["dims"]
 
 
+def test_group_index_holds_the_dispersion_of_the_materials():
+    m = _strip_mesh(0.03 * um)
+    lam = 1.55e-6
+    te = fem.solve_modes(m, lam, 1)[0]  # silicon and silica from the library
+    d = 2e-3
+    lo, hi = (fem.solve_modes(m, lam * (1 + s * d), 1)[0].neff.real for s in (-1, 1))
+    ng = te.neff.real - lam * (hi - lo) / (2 * d * lam)
+    assert abs(te.group_index - ng) < 2e-3 * ng, (te.group_index, ng)
+    assert te.n_group == te.group_index
+    # indices given as constants have no dispersion: a lower group index
+    n_si, n_ox = (ls.materials.refractive_index(k, lam).real for k in ("Si", "SiO2"))
+    const = fem.solve_modes(m, lam, 1, index={"Si": n_si, "SiO2": n_ox})[0]
+    assert abs(const.neff - te.neff) < 1e-9 and const.group_index < te.group_index - 0.1
+    # a function of the wavelength counts as the library's formula does
+    fn = fem.solve_modes(m, lam, 1, index={"Si": lambda w: ls.materials.refractive_index("Si", w), "SiO2": lambda w: ls.materials.refractive_index("SiO2", w)})[0]
+    assert abs(fn.group_index - te.group_index) < 1e-9
+
+
+def _tfln_rib(size=30e-9):
+    # x-cut lithium niobate rib in silica: 150 nm film, 70 nm etch, 1 um wide at the top, 60 degree sidewalls
+    g = fem.Geometry()
+    g.add(fem.Rectangle(-2.5 * um, -1.5 * um, 2.5 * um, 0.0), "box", "SiO2", mesh_order=5)
+    g.add(fem.Rectangle(-2.5 * um, 0.0, 2.5 * um, 1.4 * um), "clad", "SiO2", mesh_order=6)
+    g.add(fem.Rectangle(-2.5 * um, 0.0, 2.5 * um, 0.08 * um), "slab", "LN", size=1.5 * size, mesh_order=2)
+    g.add(fem.Trapezoid(0.0, 1.0 * um + 2 * 0.07 * um / np.tan(np.radians(60)), 1.0 * um, 0.08 * um, 0.15 * um), "core", "LN", size=size, mesh_order=1)
+    return g.mesh(default_size=0.15 * um)
+
+
+def test_three_wave_overlap_in_an_x_cut_film():
+    from lightsim.xsection import uniaxial
+
+    mesh = _tfln_rib()
+    crystal = uniaxial("LiNbO3_o", "LiNbO3_e", (1.0, 0.0, 0.0))  # optic axis across the guide
+    te = []
+    for lam in (523.5e-9, 790e-9, 1550e-9):
+        modes = fem.solve_modes(mesh, lam, 3, eps={"LN": crystal}, n_guess=2.24)
+        te.append(next(m for m in modes if m.te_fraction > 0.5))
+    p, s, i = te
+    # the indices of S. Oh et al., arXiv:2611.37921: 1.977, 1.782, 1.543 and group indices 2.511, 2.217, 1.806
+    assert abs(p.neff.real - 1.977) < 3e-3 and abs(s.neff.real - 1.782) < 3e-3 and abs(i.neff.real - 1.543) < 8e-3
+    assert abs(p.group_index - 2.511) < 5e-3 and abs(s.group_index - 2.217) < 5e-3 and abs(i.group_index - 1.806) < 0.02
+    # the tensor as numbers at one wavelength: the same index, and a group index without dispersion
+    no, ne = (ls.materials.refractive_index(k, 523.5e-9).real for k in ("LiNbO3_o", "LiNbO3_e"))
+    fixed = next(m for m in fem.solve_modes(mesh, 523.5e-9, 3, eps={"LN": (ne**2, no**2, no**2)}, n_guess=2.24) if m.te_fraction > 0.5)
+    assert abs(fixed.neff - p.neff) < 1e-9 and fixed.group_index < p.group_index - 0.15
+
+    film = ["slab", "core"]
+    r = fem.three_wave_overlap(p, s, i, film)
+    area = fem.overlap_area(p, s, i, film)
+    assert abs(area - np.prod(r["norms"][:, 0]) / abs(r["overlap"]) ** 2) < 1e-12 * area
+    assert 1.1 * um**2 < area < 1.4 * um**2, area
+    # each mode carries 1 W, which for a TE mode is n_eff eps0 c / 2 int |E_x|^2 within a few percent
+    eps0 = 8.8541878128e-12
+    for m, n in zip(te, r["norms"]):
+        assert abs(n[3] - 1) < 1e-6
+        assert abs(m.neff.real * eps0 * ls.C0 / 2 * n[0] - 1) < 0.06
+    # the ridge alone holds less of the product, the cladding adds to it
+    assert fem.overlap_area(p, s, i, "core") > 2 * area
+    assert fem.overlap_area(p, s, i, ["slab", "core", "box", "clad"]) < area
+    # one product of components is a weight tensor with one entry
+    w = np.zeros((3, 3, 3))
+    w[0, 0, 0] = 1.0
+    assert fem.three_wave_overlap(p, s, i, film, weight=w)["overlap"] == r["overlap"]
+    assert abs(fem.three_wave_overlap(p, s, i, film, components="yyy")["overlap"]) < 1e-3 * abs(r["overlap"])
+    # what cannot be computed is refused
+    other = next(m for m in fem.solve_modes(_tfln_rib(40e-9), 1550e-9, 3, eps={"LN": crystal}, n_guess=2.2) if m.te_fraction > 0.5)
+    with pytest.raises(ValueError, match="same mesh"):
+        fem.overlap_area(p, s, other, film)
+    with pytest.raises(KeyError, match="no region or material"):
+        fem.overlap_area(p, s, i, "no such region")
+    with pytest.raises(ValueError, match="x, y or z"):
+        fem.overlap_area(p, s, i, film, component="q")
+    tilted = uniaxial("LiNbO3_o", "LiNbO3_e", (0.6, 0.0, 0.8))  # the optic axis leaves the cross-section
+    with pytest.raises(ValueError, match="propagation direction"):
+        fem.solve_modes(mesh, 1550e-9, 1, eps={"LN": tilted})
+
+
 def test_bend_mode_shift_and_pml_leaky():
     m = _strip_mesh(0.03 * um)
     straight = fem.solve_modes(m, 1.55e-6, 1, index={"Si": 3.4777, "SiO2": 1.444})[0]

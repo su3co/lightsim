@@ -13,9 +13,15 @@ effective index is the bend loss.
 The modes are :class:`FemMode` objects, a subclass of
 :class:`lightsim.modes.Mode`: ``neff``, ``freq``, ``te_fraction``, ``E`` and
 ``H`` (sampled on a regular grid, see ``info``) as for the finite-difference
-solver, plus the fields anywhere (:meth:`FemMode.fields`), the group index,
-the effective area, overlaps, and the profile a lightsim ``ModeSource`` or
-``ModeMonitor`` takes (:meth:`FemMode.profile_for`).
+solver, plus the fields anywhere (:meth:`FemMode.fields`), the group index
+(with the dispersion of the materials), the effective area, overlaps, and
+the profile a lightsim ``ModeSource`` or ``ModeMonitor`` takes
+(:meth:`FemMode.profile_for`).
+
+For second-order processes (second-harmonic, sum- and difference-frequency
+generation, parametric down-conversion), :func:`three_wave_overlap` and
+:func:`overlap_area` integrate the product of three modes of one mesh over
+the nonlinear region.
 """
 
 from __future__ import annotations
@@ -28,30 +34,42 @@ from ..modes import C0, ETA0, Mode
 from . import _materials
 from .mesh import Mesh
 
-__all__ = ["FemMode", "solve_modes", "eps_from"]
+__all__ = ["FemMode", "solve_modes", "eps_from", "three_wave_overlap", "overlap_area"]
 
 
 def eps_from(mesh: Mesh, wavelength: float, index=None, eps=None) -> np.ndarray:
     """Per-triangle permittivity (M, 4) = (eps_xx, eps_yy, eps_xy, eps_zz), complex.
 
     ``eps``: a dict ``{region or material: value}`` or a per-triangle
-    array; a value is a scalar, ``(eps_xx, eps_yy, eps_zz)`` (diagonal) or
-    ``(eps_xx, eps_yy, eps_xy, eps_zz)``. ``index``: the same with
-    refractive indices (scalars). Otherwise, and for regions missing from a
-    dict, the index comes from lightsim's material library at
-    ``wavelength``.
+    array; a value is a scalar, ``(eps_xx, eps_yy, eps_zz)`` (diagonal),
+    ``(eps_xx, eps_yy, eps_xy, eps_zz)``, a 3 x 3 tensor in the axes (x, y,
+    propagation) that does not couple the propagation direction to the
+    plane, or a function of the wavelength (m) that returns one of these,
+    such as :func:`lightsim.xsection.uniaxial` for a crystal. ``index``: the
+    same with refractive indices (scalars, or functions of the wavelength).
+    Otherwise, and for regions missing from a dict, the index comes from
+    lightsim's material library at ``wavelength``.
     """
     M = mesh.n_tris
 
     def row(v):
-        v = np.atleast_1d(np.asarray(v, complex))
+        if callable(v):
+            v = v(wavelength)
+        v = np.asarray(v, complex)
+        if v.shape == (3, 3):
+            if max(abs(v[0, 2]), abs(v[2, 0]), abs(v[1, 2]), abs(v[2, 1])) > 1e-12 * np.max(np.abs(v)):
+                raise ValueError("a permittivity tensor that couples the propagation direction to the cross-section is not supported by the finite-element mode solver")
+            if abs(v[0, 1] - v[1, 0]) > 1e-12 * np.max(np.abs(v)):
+                raise ValueError("the in-plane permittivity tensor must be symmetric")
+            return np.array([v[0, 0], v[1, 1], v[0, 1], v[2, 2]])
+        v = np.atleast_1d(v).ravel()
         if v.size == 1:
             return np.array([v[0], v[0], 0, v[0]])
         if v.size == 3:
             return np.array([v[0], v[1], 0, v[2]])
         if v.size == 4:
             return v
-        raise ValueError(f"a permittivity needs 1, 3 or 4 values, got {v.size}")
+        raise ValueError(f"a permittivity needs 1, 3 or 4 values or a 3 x 3 tensor, got {v.size} values")
 
     if eps is not None and not isinstance(eps, dict):
         a = np.asarray(eps, complex)
@@ -78,7 +96,8 @@ def eps_from(mesh: Mesh, wavelength: float, index=None, eps=None) -> np.ndarray:
             if isinstance(index, dict):
                 for key in (name, mat):
                     if key in index:
-                        n = complex(index[key])
+                        n = index[key]
+                        n = complex(n(wavelength) if callable(n) else n)
                         break
             if n is None:
                 n = _materials.refractive_index(mat, wavelength, index if isinstance(index, dict) else None)
@@ -90,21 +109,24 @@ def eps_from(mesh: Mesh, wavelength: float, index=None, eps=None) -> np.ndarray:
 class FemMode(Mode):
     """A mode of :func:`solve_modes` (a :class:`lightsim.modes.Mode`).
 
-    Extra attributes: ``mesh``, ``group_index`` (from the field energy;
-    material dispersion not included; also stored as ``n_group``) and
+    Extra attributes: ``mesh``, ``group_index`` (stored energy over power,
+    with the dispersion of the materials that come from the library or are
+    given as functions of the wavelength: the electric energy is weighted
+    with ``d(omega eps)/d omega``; also stored as ``n_group``) and
     ``power`` (W, 1 after normalisation). ``beta`` (1/m) is the eigenvalue
     of the finite-element problem, ``wavelength`` and ``effective_area()``
     (m^2, ``(int |E|^2)^2 / int |E|^4``) are those of every
     :class:`lightsim.modes.Mode`.
     """
 
-    def __init__(self, neff, freq, te_fraction, E, H, info, *, mesh, problem, x, beta, ints):
+    def __init__(self, neff, freq, te_fraction, E, H, info, *, mesh, problem, x, beta, ints, group_energy=None):
         super().__init__(neff=complex(neff), freq=float(freq), te_fraction=float(te_fraction), profile={}, E=E, H=H, info=info)
         self.mesh = mesh
         self._problem = problem
         self._x = x
         self._beta = complex(beta)
-        self.group_index = float(ints[5] / ints[0]) if ints[0] != 0 else float("nan")
+        energy = ints[5] if group_energy is None else group_energy
+        self.group_index = float(energy / ints[0]) if ints[0] != 0 else float("nan")
         self.n_group = self.group_index
         self._effective_area = float(ints[3] ** 2 / ints[4]) if ints[4] > 0 else float("nan")
         self.power = 1.0
@@ -324,6 +346,10 @@ def solve_modes(
     from .. import _core
 
     e4 = np.ascontiguousarray(eps_from(mesh, wavelength, index, eps), complex)
+    # the group permittivity d(omega eps)/d omega = eps - lambda d eps/d lambda, by a centred difference
+    # (equal to eps for materials given as constants)
+    rel = 1e-3
+    e4g = np.ascontiguousarray(e4 - (eps_from(mesh, wavelength * (1 + rel), index, eps) - eps_from(mesh, wavelength * (1 - rel), index, eps)) / (2 * rel), complex)
     k0 = 2 * math.pi / wavelength
     if n_guess is None:
         n_guess = 1.05 * float(np.sqrt(np.max(np.real(e4[:, [0, 1, 3]]))))
@@ -335,7 +361,7 @@ def solve_modes(
         pec = mesh.boundary_edges(boundary)
     pmls = _pml_spec(mesh, pml, pml_strength)
     bend = (float(radius), float(bend_axis_x)) if radius is not None and np.isfinite(radius) else None
-    d = _core.fem_modes(mesh.nodes, mesh.tris, mesh.tags, e4, k0, int(num_modes), float(n_guess), pec.tolist(), pmls, bend, float(tol))
+    d = _core.fem_modes(mesh.nodes, mesh.tris, mesh.tags, e4, k0, int(num_modes), float(n_guess), pec.tolist(), pmls, bend, float(tol), e4g)
     problem = {"eps": e4, "k0": k0, "pml": pmls, "bend": bend}
     if window is None:
         window = tuple(pmls[0]) if pmls is not None else mesh.bounds
@@ -347,7 +373,7 @@ def solve_modes(
     pts = np.ascontiguousarray(np.stack([X.ravel(), Y.ravel()], 1))
     out = []
     freq = C0 / wavelength
-    for beta, x, ints in zip(d["beta"], d["x"], d["integrals"]):
+    for beta, x, ints, group_energy in zip(d["beta"], d["x"], d["integrals"], d["group_energy"]):
         p = ints[0] / ETA0  # power of the raw vector (W)
         if not np.isfinite(p) or p == 0:
             continue
@@ -364,7 +390,7 @@ def solve_modes(
         te = ints[1] / (ints[1] + ints[2]) if ints[1] + ints[2] > 0 else 0.5
         ints_n = np.array(ints) * np.array([s * s, s * s, s * s, s * s, s**4, s * s])
         info = {"u_nodes": xs, "v_nodes": ys, "window": (x0, y0, x1, y1), "Ez": E[..., 2], "Hz": H[..., 2], "solver": "fem"}
-        out.append(FemMode(beta / k0, freq, te, (E[..., 0], E[..., 1]), (H[..., 0], H[..., 1]), info, mesh=mesh, problem=problem, x=x, beta=beta, ints=ints_n))
+        out.append(FemMode(beta / k0, freq, te, (E[..., 0], E[..., 1]), (H[..., 0], H[..., 1]), info, mesh=mesh, problem=problem, x=x, beta=beta, ints=ints_n, group_energy=group_energy * s * s))
     if pmls is not None and not keep_pml_modes:
         x0i, y0i, x1i, y1i = pmls[0]
         kept = []
@@ -379,3 +405,75 @@ def solve_modes(
         out = kept
     out.sort(key=lambda m: -m.neff.real)
     return out
+
+
+_AXES = {"x": 0, "y": 1, "z": 2}
+
+
+def three_wave_overlap(pump: FemMode, signal: FemMode, idler: FemMode, region, weight=None, components: str = "xxx") -> dict:
+    """Overlap of three modes of one mesh in a second-order medium.
+
+    ``pump`` is the wave of the highest frequency (``f_pump = f_signal +
+    f_idler``: the second harmonic in second-harmonic generation, the sum in
+    sum-frequency generation, the pump of parametric down-conversion), all
+    three solved on the same mesh. ``region``: the region or material
+    name(s) where the medium is nonlinear. The integrand is ``sum_abc
+    weight[a][b][c] E_pump,a conj(E_signal,b) conj(E_idler,c)`` with a, b, c
+    over (x, y, propagation); ``components`` names one product instead
+    (``"xxx"``: three fields along x, as the TE modes of an x-cut film that
+    use ``d33``). For a crystal, give ``weight`` as its nonlinear tensor in
+    these axes divided by the coefficient the result is referred to.
+
+    Returns ``overlap`` (complex, V^3/m for modes of 1 W) and ``norms``, a
+    (3, 4) array with, per mode, ``int |E_x|^2``, ``int |E_y|^2``,
+    ``int |E_z|^2`` over the mesh and the power (W).
+    """
+    from .. import _core
+
+    modes = (pump, signal, idler)
+    if any(m.mesh is not pump.mesh for m in modes):
+        raise ValueError("the three modes must be solved on the same mesh")
+    if any(m._problem["bend"] is not None for m in modes):
+        raise ValueError("the overlap is that of straight waveguides: bent modes are not supported")
+    if weight is None:
+        if len(components) != 3 or any(c not in _AXES for c in components):
+            raise ValueError(f"components names three field directions out of x, y, z, got {components!r}")
+        w = np.zeros((3, 3, 3))
+        w[tuple(_AXES[c] for c in components)] = 1.0
+    else:
+        w = np.asarray(weight, float)
+        if w.shape != (3, 3, 3):
+            raise ValueError(f"weight must be 3 x 3 x 3, got {w.shape}")
+    mesh = pump.mesh
+    mask = np.ascontiguousarray(mesh.region_mask(region), bool)
+    if not mask.any():
+        raise ValueError(f"no triangle of the mesh belongs to {region!r}")
+    d = _core.fem_three_wave(
+        mesh.nodes, mesh.tris, mesh.tags,
+        [m._problem["eps"] for m in modes], [float(m._problem["k0"]) for m in modes],
+        [(m.beta.real, m.beta.imag) for m in modes], [np.ascontiguousarray(m._x, complex) for m in modes],
+        mask, w.ravel().tolist(), pump._problem["pml"],
+    )
+    norms = np.array(d["norms"], float)
+    norms[:, 3] /= ETA0
+    return {"overlap": complex(d["overlap"]), "norms": norms}
+
+
+def overlap_area(pump: FemMode, signal: FemMode, idler: FemMode, region, component: str = "x") -> float:
+    """Effective area (m^2) of a second-order interaction of three modes,
+
+    ``A = prod_j int |E_j|^2 dA / |int_region E_pump conj(E_signal) conj(E_idler) dA|^2``,
+
+    with one field component of each mode (the scalar approximation for
+    modes of one polarisation: ``"x"`` for TE modes). The first integrals
+    run over the whole cross-section, the last over the nonlinear
+    ``region`` (names of regions or materials). It is the area in the
+    efficiency of second-harmonic and sum-frequency generation and in the
+    pair rate of parametric down-conversion
+    (:func:`lightsim.quantum.lightsim_bridge.waveguide_spdc`).
+    """
+    if component not in _AXES:
+        raise ValueError(f"component must be x, y or z, got {component!r}")
+    r = three_wave_overlap(pump, signal, idler, region, components=component * 3)
+    a = _AXES[component]
+    return float(np.prod(r["norms"][:, a]) / abs(r["overlap"]) ** 2)

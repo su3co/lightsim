@@ -195,8 +195,9 @@ results are SI; meshes are in metres.
   O(h^2) like the elements). PML and anisotropic permittivity with
   off-diagonal terms are not combined consistently (the off-diagonal term is
   kept as is inside the PML).
-- The group index comes from the field energy and excludes material
-  dispersion.
+- The group index comes from the stored energy, with the dispersion of the
+  materials that come from the library or are functions of the wavelength;
+  a material given as a number has none.
 - The Pockels model keeps the diagonal of the index-ellipsoid change in the
   cross-section frame (r13, r22, r33) and drops the off-diagonal terms (r51,
   r22 shear); LiNbO3 is the only Pockels material, with clamped

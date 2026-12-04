@@ -12,7 +12,7 @@ the source documentation. The modules:
 | `fock` | `configs`, `amplitude`, `probability`, `slos_probabilities`, `slos_amplitudes`, `distribution`, `distribution_no_loss`, `distribution_permanents`, `Ket`, `Density`, `evolve`, `evolve_ket`, `Mask`, `Channel`, `measure`, `solve` |
 | `spectral` | `Grid`, `Photon`, `Photons`, `GridCircuit`, `probability`, `distribution`, `overlap`, `hom` |
 | `gaussian` | `Gaussian` (operations, statistics, measurements, fidelity), `squeezing_spectrum`, `RingSqueezer` |
-| `sources` | `RingSfwm`, `Pulse`, `Jsa`, `Schmidt`, `heralded_statistics`, `spdc_waveguide`, `Emitter` |
+| `sources` | `RingSfwm`, `WaveguideSpdc`, `Pulse`, `Jsa`, `Schmidt`, `heralded_statistics`, `spdc_waveguide`, `Emitter` |
 | `detectors` | `Detector`, `Resolution`, `measured_rate`, `window_efficiency`, `erf` |
 | `gates` | `Gate`, `Herald`, `characterise`, `apply`, `dual_rail_basis`, `dual_rail_ket`, `library` |
 | `spec` | `run`, `run_str`, `run_task`, `parse_circuit`, `parse_ket`, `parse_channels`, `component_catalog`, `builtin_gate` |

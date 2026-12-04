@@ -50,6 +50,6 @@ from lightsim.quantum import diff as _diff  # noqa: E402
 
 section("Differentiable layer (`lightsim.quantum.diff`)", ["objective", "value_and_grad", "heralded_state_fom", "gaussian_state_fom", "gate_fom", "fock_vector", "best_rotation", "Tape", "State", "Var"], _diff)
 section("Encoded qubits and distillation (`lightsim.quantum.diff`)", ["GaussSum", "gkp_pauli_error", "distill_analyse", "distill_monte_carlo", "uniform_rates", "sum_gate_channel", "sum_gate_ideal", "ideal_coupler", "measured_squeezer_channel", "passive_sum_channel", "factory_passive", "factory_passive_rates", "factory_passive_objective", "first_order_weights", "align_phases", "set_passive_check"], _diff)
-section("lightsim bridge (`lightsim.quantum.lightsim_bridge`)", ["sparams_component", "ring_component", "ring_sfwm"], lightsim_bridge)
+section("lightsim bridge (`lightsim.quantum.lightsim_bridge`)", ["sparams_component", "ring_component", "ring_sfwm", "waveguide_spdc"], lightsim_bridge)
 OUT.write_text("\n".join(lines) + "\n")
 print("wrote", OUT)
