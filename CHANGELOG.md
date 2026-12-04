@@ -7,6 +7,10 @@
   unless the device was named several times, `vulkan:0,0`). An integrated
   GPU that shares the machine's memory can use all of it: 2.1 billion cells
   on a Radeon 8065S.
+- The command refuses a command that does not exist and an option no command
+  has (exit status 2, nothing runs). Before, a misspelt `--device` ran the
+  simulation on the default device, and a misspelt command printed the usage
+  and ended as a success. `lightsim --help` prints the usage.
 
 ## 0.1.1
 

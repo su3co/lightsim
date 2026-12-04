@@ -21,6 +21,10 @@ command followed by arguments; options are written `--name value`.
 | `lightsim sparams LAYOUT.gds ...` | S-parameters of a cell from a technology file and ports (runs `python -m lightsim`; see [Any layout tool](layout-tools.md)) |
 | `lightsim layout-spec LAYOUT.gds ...` | The simulation spec of each source, without running (same arguments) |
 
+The exit status is 0, 1 when a command fails (the error is on standard
+error) and 2 for a wrong use: a command that does not exist, or an option no
+command has. Nothing runs then. `lightsim --help` prints the usage.
+
 Devices are named as in Python: `cpu`, `cuda` (the first GPU), `cuda:1`,
 `cuda:0,1` (several GPUs) and `cuda:all`. Without `--device`, the first GPU
 is used if the program was built with GPU support and one is present, and

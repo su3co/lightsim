@@ -56,6 +56,50 @@ struct Args {
     kv: HashMap<String, String>,
 }
 
+/// Every option a command of this program reads. (`quantum`, `sparams` and
+/// `layout-spec` hand their arguments on and are checked where they arrive.)
+const OPTIONS: &[&str] = &[
+    "adapt", "addrs", "bin", "case", "cell", "chain-addrs", "check-factor", "cpu", "device", "dimensions", "dispersive", "factor", "fraction", "freq", "gpu", "gpus", "history",
+    "hosts", "indicator", "invariant-axis", "json", "kernels", "lines", "max-cell-steps", "max-cells", "max-passes", "max-seconds", "membw", "n", "out", "polarization",
+    "port", "progress", "rank", "ringdown", "scene", "start-steps", "steps", "subpixel-weighting", "tolerance", "weights",
+];
+/// The commands, in the order of the usage.
+const COMMANDS: &[&str] = &["info", "validate", "run", "bench", "rank", "launch", "gds", "mesh", "sparams", "layout-spec", "electro-optic", "quantum"];
+
+const USAGE: &str = "usage: lightsim <info|validate|run|bench|rank|launch|gds|mesh|sparams|electro-optic|quantum> ...
+  mesh SPEC.json [--json REPORT.json] [--lines LINES.json]   (the mesh report; nothing is run)
+  electro-optic SPEC.json [--out RESULTS.json]   (RF field, Pockels coupling, optical response)
+  gds LAYOUT.gds [--cell NAME] [--out FLAT.json]
+  sparams LAYOUT.gds --technology TECH --ports PORTS|siepic [--cell NAME] --out S.s2p   (needs the Python package)
+  layout-spec LAYOUT.gds --technology TECH --ports PORTS|siepic [--cell NAME] --out spec.json   (needs the Python package)
+  run SPEC.json [--device cpu|cuda[:i,j]] [--out RESULTS.json] [--dimensions 2] [--invariant-axis x|y|z] [--polarization te|tm|both]
+  bench [--n NX,NY,NZ | --n NU,NV] [--steps N] [--polarization te|tm|both] [--kernels 3d]
+  quantum <run|validate|bench|info|catalog> ...   (photons and Gaussian states through circuits)
+  --help, --version";
+
+/// What is wrong with the arguments before anything runs, if anything: no
+/// command or one that does not exist, an option no command has, a word
+/// that is written as a short option. (Passed over, a misspelt `--device`
+/// ran the simulation on the default device, and a misspelt command
+/// printed the usage and ended as a success.)
+fn wrong_use(args: &[String]) -> Option<String> {
+    let a = parse_args(args);
+    let command = match a.pos.first() {
+        Some(c) if COMMANDS.contains(&c.as_str()) => c.as_str(),
+        Some(c) => return Some(format!("lightsim has no command {c:?}")),
+        None => return Some("a command is needed".into()),
+    };
+    if matches!(command, "quantum" | "sparams" | "layout-spec") {
+        return None;
+    }
+    let mut unknown: Vec<&String> = a.kv.keys().filter(|k| !OPTIONS.contains(&k.as_str())).collect();
+    unknown.sort();
+    if let Some(k) = unknown.first() {
+        return Some(format!("lightsim has no option --{k}"));
+    }
+    a.pos.iter().find(|w| w.len() > 1 && w.starts_with('-') && w.parse::<f64>().is_err()).map(|w| format!("lightsim has no option {w} (options are written --name value)"))
+}
+
 fn parse_args(args: &[String]) -> Args {
     let mut pos = vec![];
     let mut kv = HashMap::new();
@@ -928,9 +972,9 @@ fn cmd_electro_optic(a: &Args) -> Result<()> {
 }
 
 /// The `lightsim` command with these arguments (without the program's name).
-/// Returns the exit status: 0, or 1 for an error (reported on standard
-/// error). The program `lightsim` and the Python package's console script of
-/// the same name both call this.
+/// Returns the exit status: 0, 1 for an error (reported on standard error),
+/// 2 for a wrong use (nothing has run). The program `lightsim` and the
+/// Python package's console script of the same name both call this.
 pub fn run_command(args: &[String]) -> i32 {
     let status = command_status(args);
     // (inside Python nothing flushes Rust's standard output when the process ends)
@@ -944,6 +988,17 @@ fn command_status(args: &[String]) -> i32 {
     if matches!(args.first().map(|s| s.as_str()), Some("--version" | "-V")) {
         println!("lightsim {}", env!("CARGO_PKG_VERSION"));
         return 0;
+    }
+    // (the commands that hand their arguments on answer for their own help)
+    let hands_on = matches!(args.first().map(|s| s.as_str()), Some("quantum" | "sparams" | "layout-spec"));
+    if !hands_on && args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("lightsim {}\n\n{USAGE}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
+    if let Some(what) = wrong_use(args) {
+        // (the reason last: a program that runs lightsim shows the last line of what it said)
+        eprintln!("{USAGE}\n\nerror: {what}");
+        return 2;
     }
     // (all the work in lightsim's thread pool, as in the Python package)
     if let Err(e) = lightsim_core::pool::install(|| run_cli(args)) {
@@ -968,17 +1023,74 @@ fn run_cli(args: &[String]) -> Result<()> {
         Some("electro-optic") => cmd_electro_optic(&a),
         // quantum light: `lightsim quantum <run|validate|bench|info|catalog> ...`
         Some("quantum") => lightsim_quantum_cli::run(args.iter().skip(1).cloned()),
-        _ => {
-            eprintln!("usage: lightsim <info|validate|run|bench|rank|launch|gds|mesh|sparams|electro-optic|quantum> ...");
-            eprintln!("  mesh SPEC.json [--json REPORT.json] [--lines LINES.json]   (the mesh report; nothing is run)");
-            eprintln!("  electro-optic SPEC.json [--out RESULTS.json]   (RF field, Pockels coupling, optical response)");
-            eprintln!("  gds LAYOUT.gds [--cell NAME] [--out FLAT.json]");
-            eprintln!("  sparams LAYOUT.gds --technology TECH --ports PORTS|siepic [--cell NAME] --out S.s2p   (needs the Python package)");
-            eprintln!("  layout-spec LAYOUT.gds --technology TECH --ports PORTS|siepic [--cell NAME] --out spec.json   (needs the Python package)");
-            eprintln!("  run SPEC.json [--device cpu|cuda[:i,j]] [--out RESULTS.json] [--dimensions 2] [--invariant-axis x|y|z] [--polarization te|tm|both]");
-            eprintln!("  bench [--n NX,NY,NZ | --n NU,NV] [--steps N] [--polarization te|tm|both] [--kernels 3d]");
-            eprintln!("  quantum <run|validate|bench|info|catalog> ...   (photons and Gaussian states through circuits)");
-            Ok(())
+        // (command_status has refused what is no command)
+        _ => bail!("lightsim has no such command"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(line: &str) -> Vec<String> {
+        line.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn the_list_of_options_has_every_option_the_commands_read() {
+        // every name this file asks `kv.get`, `kv.contains_key` and `num` for
+        let source = include_str!("lib.rs");
+        let mut read = std::collections::BTreeSet::new();
+        for pattern in ["kv.get(\"", "kv.contains_key(\"", "num(\""] {
+            for (at, _) in source.match_indices(pattern) {
+                let rest = &source[at + pattern.len()..];
+                let name = &rest[..rest.find('"').unwrap()];
+                if !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                    read.insert(name.to_string());
+                }
+            }
         }
+        // (and the ones `launch` hands to its ranks)
+        for name in ["port", "gpus", "steps", "weights", "out", "json", "progress", "chain-addrs", "cpu"] {
+            read.insert(name.to_string());
+        }
+        let listed: std::collections::BTreeSet<String> = OPTIONS.iter().map(|s| s.to_string()).collect();
+        assert_eq!(read, listed);
+    }
+
+    #[test]
+    fn arguments_no_command_takes_are_a_wrong_use() {
+        for line in [
+            "info",
+            "validate --device cpu --case dipole --subpixel-weighting tent",
+            "run spec.json --device cuda:0,1 --out results.json --progress 100 --dimensions 2 --polarization te",
+            "run spec.json --adapt flux:out --tolerance 0.02 --max-passes 4 --ringdown --history h.json",
+            "bench --n 64,64,64 --steps 50 --dispersive --json out.json",
+            "rank spec.json --hosts a,b --rank 1 --port 7000 --cpu",
+            "launch spec.json --hosts a,b --addrs 10.0.0.1,10.0.0.2 --out results.json",
+            "gds layout.gds --cell top --out flat.json",
+            "mesh spec.json --json report.json --lines lines.json",
+            "electro-optic spec.json --out results.json",
+            // what is handed on is not judged here
+            "quantum run circuit.json --shots 1000",
+            "sparams layout.gds --technology t.toml --ports siepic --out s.s2p",
+        ] {
+            assert_eq!(wrong_use(&args(line)), None, "{line}");
+        }
+        for (line, what) in [
+            ("run spec.json --devcie cuda:0", "no option --devcie"),
+            ("run spec.json --output results.json", "no option --output"),
+            ("run spec.json -o results.json", "no option -o"),
+            ("rnu spec.json", "no command \"rnu\""),
+            ("--device cpu", "a command is needed"),
+            ("", "a command is needed"),
+        ] {
+            let found = wrong_use(&args(line)).unwrap_or_else(|| panic!("{line} was taken"));
+            assert!(found.contains(what), "{line}: {found}");
+            assert_eq!(command_status(&args(line)), 2, "{line}");
+        }
+        assert_eq!(command_status(&args("--help")), 0);
+        assert_eq!(command_status(&args("run --help")), 0);
+        assert_eq!(command_status(&args("--version")), 0);
     }
 }
