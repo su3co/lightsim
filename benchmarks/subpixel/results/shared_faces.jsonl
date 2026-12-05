@@ -1,0 +1,8 @@
+{"mesh": "auto, 14 per wavelength", "weighting": "cell", "reference": 1.7794495437305555, "neff": {"on top": 1.777250777241872, "through": 1.7771050966080106, "layers": 1.777343882229454}}
+{"mesh": "auto, 14 per wavelength", "weighting": "tent", "reference": 1.7794495437305555, "neff": {"on top": 1.7771579052290056, "through": 1.7768649512061097, "layers": 1.777157419459988}}
+{"mesh": "auto, 24 per wavelength", "weighting": "cell", "reference": 1.7794495437305555, "neff": {"on top": 1.7797991750149877, "through": 1.779755350383949, "layers": 1.7798145664829454}}
+{"mesh": "auto, 24 per wavelength", "weighting": "tent", "reference": 1.7794495437305555, "neff": {"on top": 1.778810111704281, "through": 1.7787246827399608, "layers": 1.7788937991213374}}
+{"mesh": "uniform, 12.5 nm", "weighting": "cell", "reference": 1.7794495437305555, "neff": {"on top": 1.7794117764907902, "through": 1.7793938310712278, "layers": 1.7794117735294435}}
+{"mesh": "uniform, 12.5 nm", "weighting": "tent", "reference": 1.7794495437305555, "neff": {"on top": 1.7793961815973538, "through": 1.7793201695639602, "layers": 1.779446232345694}}
+{"mesh": "uniform, 10 nm", "weighting": "cell", "reference": 1.7794495437305555, "neff": {"on top": 1.7795905991110692, "through": 1.77957250459155, "layers": 1.7795905677018522}}
+{"mesh": "uniform, 10 nm", "weighting": "tent", "reference": 1.7794495437305555, "neff": {"on top": 1.7795618708521421, "through": 1.779523658395498, "layers": 1.7795951728857657}}

@@ -13,7 +13,11 @@
 //! Fill fractions are exact for boxes and extruded polygons (polygon area by
 //! sub-row integration, slab overlap analytically) and sampled for curved
 //! shapes. Overlapping structures are composited with a painter's rule: later
-//! structures cover earlier ones in proportion to their fill fraction.
+//! structures cover earlier ones in proportion to their fill fraction. A
+//! voxel that two or more bodies cover in part is then composited again from
+//! the geometry ([`visible_weights`]), so that bodies which share a face (a
+//! ridge on a slab, a core on a substrate, stacked layers) leave no seam of
+//! the background in the voxels the face cuts.
 //! Conductive and PEC media, and dispersive media that are not transparent
 //! dielectrics, are not smoothed: the voxel takes the dominant medium
 //! ("staircase"), as in most FDTD codes.
@@ -63,15 +67,16 @@
 //! axis); spheres (exact along x, Gauss rule along y and z); transparent
 //! dispersive dielectrics (the same fractions go into the mixed voxels).
 //!
-//! With a kernel two cells wide, bodies that share a face meet inside the
-//! kernel wherever the face lies, and the painter's rule (a later body
-//! covers what is under it in proportion) is only exact when the later body
-//! lies inside the earlier one. A voxel that two or more bodies cover in
-//! part is therefore composited again from the geometry
-//! ([`visible_weights`]): exact for boxes and for extruded shapes stacked
-//! along their axis; where the side wall of a polygon or a curved surface
-//! crosses the kernel together with another body's face, that body is still
-//! covered in proportion.
+//! The painter's rule (a later body covers what is under it in proportion)
+//! is only exact when the later body lies inside the earlier one. With a
+//! kernel two cells wide, bodies that share a face meet inside the kernel
+//! wherever the face lies; with the cell average they meet in the voxels the
+//! face cuts. A voxel that two or more bodies cover in part is therefore
+//! composited again from the geometry ([`visible_weights`]), with either
+//! weight: exact for boxes and for extruded shapes stacked along their axis;
+//! where the side wall of a polygon or a curved surface crosses the kernel
+//! together with another body's face, that body is still covered in
+//! proportion.
 //!
 //! Not smoothed, as with the cell average: imported grids at their own
 //! faces, and media that are staircased (conductive, PEC, dispersive media
@@ -358,8 +363,16 @@ pub fn rasterize_component(
             *q = w;
         }
     }
-    // Tent weighting: the 1-D weight of every sample along each axis.
-    let kern: [Vec<Tent1>; 3] = if tent { [0, 1, 2].map(|a| tent_axis(grid, comp, a, if a == 0 { x0 } else { 0 }, &vb[a], &pos[a], opts)) } else { Default::default() };
+    // The 1-D weight of every sample along each axis: its tent, or the plain
+    // average over its voxel with the cell weight (used where bodies meet in
+    // a voxel, see below).
+    let kern: [Vec<Tent1>; 3] = if tent {
+        [0, 1, 2].map(|a| tent_axis(grid, comp, a, if a == 0 { x0 } else { 0 }, &vb[a], &pos[a], opts))
+    } else if opts.smoothing {
+        [0, 1, 2].map(|a| vb[a].iter().zip(&pos[a]).map(|(&(bl, bh), &c)| Tent1 { c, hl: 0.0, hr: 0.0, bl, bh, fold: f64::NAN, cell: true }).collect())
+    } else {
+        Default::default()
+    };
     // The slab's neighbours along x, where the grid has them: the normal of
     // an extruded shape is the gradient of its area fraction across the
     // neighbouring voxels, and the voxel beyond the face of a slab belongs
@@ -382,7 +395,7 @@ pub fn rasterize_component(
     let cache_vb = |a: usize| -> &[(f64, f64)] { if a == 0 && before + after > 0 { &vbx } else { &vb[a] } };
     let cache_kern = |a: usize| -> &[Tent1] { if a == 0 && before + after > 0 { &kernx } else { &kern[a] } };
     let cache_lead = |a: usize| -> usize { if a == 0 { before } else { 0 } };
-    // (partial paints of the tent pass: voxel, group, in-plane fraction)
+    // (partial paints: voxel, group, in-plane fraction)
     let mut entries: Vec<Entry> = vec![];
     let ns = opts.subsamples.max(1);
     // ownership tolerance: a millionth of the smallest cell
@@ -691,7 +704,7 @@ pub fn rasterize_component(
                             continue;
                         }
                         let o = j * nz + k;
-                        if tent && f > 1e-12 && f < 1.0 - 1e-9 {
+                        if opts.smoothing && f > 1e-12 && f < 1.0 - 1e-9 {
                             ent.push(Entry { o: i * plane + o, g: gidx as u32, frac: fin });
                         }
                         if mix {
@@ -744,16 +757,18 @@ pub fn rasterize_component(
                 ent
             })
             .collect();
-        if tent {
+        if opts.smoothing {
             entries.extend(partial.into_iter().flatten());
         }
     }
 
-    // Tent weighting: a voxel that two or more bodies cover in part is
-    // composited again from the geometry (the painter's rule above is exact
-    // when a later body lies inside an earlier one, not when bodies abut
-    // within the two cells the tent spans).
-    if tent && !entries.is_empty() {
+    // A voxel that two or more bodies cover in part is composited again from
+    // the geometry: the painter's rule above covers what lies under a body in
+    // proportion, which is exact when the later body lies inside the earlier
+    // one, not when bodies abut within the weight of one sample (two layers
+    // that share a face inside a voxel would leave a seam of the background
+    // there: a quarter of the contrast where the face halves the voxel).
+    if opts.smoothing && !entries.is_empty() {
         entries.sort_by_key(|e| e.o);
         let mut runs: Vec<(usize, usize)> = vec![];
         let mut t = 0;
@@ -826,12 +841,13 @@ pub fn rasterize_component(
                                 hi[*axis] = *slab_max;
                                 frac = e.frac;
                             }
-                            Shape::Cylinder { center, length, axis, .. } => {
+                            Shape::Cylinder { center, length, axis, .. } if tent => {
                                 lo[*axis] = center[*axis] - length / 2.0;
                                 hi[*axis] = center[*axis] + length / 2.0;
                                 frac = e.frac;
                             }
-                            Shape::Sphere { .. } => frac = e.frac,
+                            // (sampled shapes: the fill fraction of the voxel)
+                            Shape::Cylinder { .. } | Shape::Sphere { .. } => frac = e.frac,
                         },
                         None => {
                             // not partial: the body fills the voxel if it holds the sample
@@ -1767,6 +1783,52 @@ mod tests {
         let rs = resolve(&st, &media).unwrap();
         let ex = rasterize_component(&g, Component::Ex, 0, 4, &rs, &media, 0, &tent());
         assert!((ex.value[ex.idx(1, 1, 5)] as f64 - (0.875 * 4.0 + 0.125 * 9.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn bodies_that_share_a_face_leave_no_seam_with_the_cell_average() {
+        let g = Grid::uniform([0.0; 3], [4, 4, 12], [1.0, 1.0, 1.0]);
+        let media = vec![Medium::vacuum(), Medium::dielectric(4.0).with_name("a"), Medium::dielectric(9.0).with_name("b")];
+        let bx = |z0: f64, z1: f64, m: &str| Structure { name: m.into(), shape: Shape::Box { min: [-9.0, -9.0, z0], max: [9.0, 9.0, z1] }, medium: m.into() };
+        let opts = RasterOptions::default();
+        // two boxes of one medium that share a face are one body, wherever the face lies in a voxel
+        // (the painter's rule alone left 1 - 0.25 * 3 / 4 of the permittivity where the face halves a voxel)
+        for zf in [5.0, 5.3, 5.5] {
+            let st = vec![bx(2.0, zf, "a"), bx(zf, 9.0, "a")];
+            let rs = resolve(&st, &media).unwrap();
+            for comp in [Component::Ex, Component::Ez] {
+                let c = rasterize_component(&g, comp, 0, 4, &rs, &media, 0, &opts);
+                for k in 4..7 {
+                    assert!((c.value[c.idx(1, 1, k)] - 4.0).abs() < 1e-5, "{comp:?} k {k} face {zf}: {}", c.value[c.idx(1, 1, k)]);
+                }
+            }
+        }
+        // two media that share a face: every voxel holds the two of them in the shares of its volume and none of the
+        // background; the field along the face takes the arithmetic mean, the field normal to it the harmonic mean
+        for zf in [5.0, 5.3, 5.5, 5.8] {
+            let st = vec![bx(2.0, zf, "a"), bx(zf, 9.0, "b")];
+            let rs = resolve(&st, &media).unwrap();
+            for comp in [Component::Ex, Component::Ez] {
+                let c = rasterize_component(&g, comp, 0, 4, &rs, &media, 0, &opts);
+                for k in 4..7 {
+                    let (bl, bh) = g.material_voxel_bounds(comp, 2, k);
+                    let fa = (bh.min(zf) - bl.max(2.0)).max(0.0) / (bh - bl);
+                    let fb = (bh.min(9.0) - bl.max(zf)).max(0.0) / (bh - bl);
+                    assert!((fa + fb - 1.0).abs() < 1e-12);
+                    let want = if matches!(comp, Component::Ez) { 1.0 / (fa / 4.0 + fb / 9.0) } else { fa * 4.0 + fb * 9.0 };
+                    assert!((c.value[c.idx(1, 1, k)] as f64 - want).abs() < 1e-5, "{comp:?} k {k} face {zf}: {} for {want}", c.value[c.idx(1, 1, k)]);
+                }
+            }
+        }
+        // a later body inside an earlier one, their faces in one voxel: the later one covers the earlier one there
+        let st = vec![bx(2.0, 5.8, "a"), bx(5.2, 5.6, "b")];
+        let rs = resolve(&st, &media).unwrap();
+        let ex = rasterize_component(&g, Component::Ex, 0, 4, &rs, &media, 0, &opts);
+        let (bl, bh) = g.material_voxel_bounds(Component::Ex, 2, 5);
+        let cut = |z0: f64, z1: f64| (bh.min(z1) - bl.max(z0)).max(0.0) / (bh - bl);
+        let (fb, fa) = (cut(5.2, 5.6), cut(2.0, 5.8) - cut(5.2, 5.6));
+        let want = fb * 9.0 + fa * 4.0 + (1.0 - fa - fb);
+        assert!((ex.value[ex.idx(1, 1, 5)] as f64 - want).abs() < 1e-5, "{} for {want}", ex.value[ex.idx(1, 1, 5)]);
     }
 
     #[test]

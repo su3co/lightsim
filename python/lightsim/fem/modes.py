@@ -340,8 +340,11 @@ def solve_modes(
         a bend makes the outer cladding look like a high index, so give
         ``n_guess`` near the expected index (e.g. the straight guide's).
 
-    Returns a list of :class:`FemMode`, sorted by decreasing Re(neff)
-    (possibly fewer than ``num_modes`` when PML modes were dropped).
+    Returns a list of :class:`FemMode`, sorted by decreasing Re(neff):
+    fewer than ``num_modes`` when PML modes were dropped, or, with a
+    warning, when only the modes nearest ``n_guess`` converged (the others
+    then lie in a cluster of nearly equal indices, such as the cladding
+    modes of the window).
     """
     from .. import _core
 
@@ -362,6 +365,15 @@ def solve_modes(
     pmls = _pml_spec(mesh, pml, pml_strength)
     bend = (float(radius), float(bend_axis_x)) if radius is not None and np.isfinite(radius) else None
     d = _core.fem_modes(mesh.nodes, mesh.tris, mesh.tags, e4, k0, int(num_modes), float(n_guess), pec.tolist(), pmls, bend, float(tol), e4g)
+    if len(d["beta"]) < min(int(num_modes), max(mesh.n_tris, 1)):
+        import warnings
+
+        warnings.warn(
+            f"only the {len(d['beta'])} modes nearest n_guess = {n_guess:.4g} converged, of {num_modes} asked for: the others lie in a cluster that the "
+            "eigen-solver separates slowly (such as the cladding modes below the guided ones). Ask for fewer modes, or move n_guess towards the ones that are missing.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     problem = {"eps": e4, "k0": k0, "pml": pmls, "bend": bend}
     if window is None:
         window = tuple(pmls[0]) if pmls is not None else mesh.bounds

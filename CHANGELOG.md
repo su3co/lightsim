@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Sub-pixel smoothing: a cell that two or more bodies cut is composited from
+  the geometry with the default weight too (the tent weight already did
+  this). Before, a later body covered what lay under it in proportion to its
+  own share of the cell, which is right only when it lies inside the earlier
+  body: two bodies that share a face left a seam of the background in the
+  cells the face cuts, and overlapping bodies whose faces coincide filled
+  those cells too much. A 150 nm lithium niobate rib drawn as a slab with a
+  ridge on top of it came out 0.008 (24 cells per wavelength) to 0.021 (14)
+  low in mode index, and 0.003 to 0.010 high with the ridge drawn through
+  the slab; both are now within 4e-4 and 2.3e-3 of the finite-element value
+  and within 2e-4 of each other. Structures in which no two bodies meet in a
+  cell give the same bits as before: 83 of the 86 validation cases are
+  unchanged, and the lamellar grating on its substrate comes closer to RCWA
+  (largest error of an order 0.57 % of the incident power before, 0.16 %
+  now).
+- `ExplicitMesh(x, y)` for a 2-D simulation: the invariant axis has no nodes
+  and is left out (before, a third list had to be made up for it).
+- Finite-element modes: when the eigen-solver reaches its restart limit, the
+  modes that have converged are returned, with a warning that says how many
+  were asked for (before, the call failed, for example when a guide has
+  fewer guided modes than `num_modes` and the rest are a cluster of cladding
+  modes).
 - A grid whose field is larger than one buffer of a Vulkan or Metal device
   runs on that device in several slabs, by itself (before, it was refused
   unless the device was named several times, `vulkan:0,0`). An integrated

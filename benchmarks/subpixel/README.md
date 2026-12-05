@@ -5,8 +5,7 @@ replaces the average over a field sample's own cell by a tent-weighted average
 that reaches to the neighbouring samples. These scripts measure what that
 changes, on bodies and quantities with a converged or analytic reference, with
 the body moved through a cell (shift 0, 1/8, 1/4, 3/8, 1/2 of a cell along
-every transverse axis). The setting is off by default; with it off the
-rasteriser gives the same bits as before the setting existed.
+every transverse axis). The setting is off by default.
 
 | script | what it measures | reference | result file |
 |---|---|---|---|
@@ -14,6 +13,7 @@ rasteriser gives the same bits as before the setting existed.
 | `disc_resonance.py`, `disc_table.py` | resonance frequency of a silicon disc in oxide in a 2-D FDTD run (a curved surface, drawn as a `Cylinder`), E along the axis and E in the plane | complex root of the Bessel / Hankel matching condition (the fitted quality factors, 307 and 205 to 210 at 20 nm, agree with the analytic 302 and 215) | `results/disc.jsonl` |
 | `wire_fdtd.py`, `wire_fdtd_nitride.py`, `wire_fdtd_table.py` | index of the TE0 of the silicon wire (cells of 60 to 10 nm) and of the nitride wire (40 to 20 nm) from the phase between two mode ports of a 3-D FDTD run, wire moved along z | mode solver limits 2.43750 and 1.640709 | `results/wire_fdtd_gb10.jsonl`, `results/wire_fdtd_nitride_gb10.jsonl` (one GB10) |
 | `validate_compare.py` | two outputs of `lightsim validate`: which values move, error of each check against its own reference | the validation cases' analytic references | `results/validation_gb10_cell.txt`, `results/validation_gb10_tent.txt` |
+| `shared_faces.py` | index of the TE0 mode of a rib drawn in three ways (a ridge on a slab, a ridge through the slab, the ridge in two layers), both weightings, four meshes: bodies that meet in a cell are composited from the geometry, so the drawings agree | finite-element mode solver | `results/shared_faces.jsonl` (`shared_faces_before.jsonl`: the same before bodies that meet in a cell were composited from the geometry; `validation_cpu_before_compositing.txt` and `validation_cpu_after_compositing.txt`: `lightsim validate` on the CPU before and after) |
 | `setup_cost.py` | wall time of a one-step `lightsim run` on the CPU with each weighting (grid, rasterisation, coefficients), five scenes of 13.2 M cells | – | `results/setup_cost_*.jsonl` |
 
 ## Results

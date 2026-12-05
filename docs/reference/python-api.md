@@ -807,12 +807,14 @@ Returns the mesh dict for `Simulation`.
 ### `lightsim.spec.ExplicitMesh`
 
 ```text
-ExplicitMesh(x, y, z)
+ExplicitMesh(x, y, z=None)
 ```
 
 Mesh given by its node coordinates.
 
 `x`, `y` and `z` are increasing lists of the cell edges (m) along each axis, at least two per axis. The first and the last node of each list should be the `min` and `max` of the simulation region; absorbing layers are added outside them with the size of the outermost cell. `Simulation.frozen_mesh` returns the grid of a simulation in this form.
+
+A 2-D simulation has no nodes along its invariant axis: leave that axis out, `ExplicitMesh(x, y)` when the fields do not depend on z, or pass `None` in its place (`ExplicitMesh(x, None, z)` for `invariant_axis="y"`).
 
 ### `lightsim.spec.RunManyError`
 
@@ -7539,7 +7541,7 @@ Waveguide modes of a cross-section mesh.
 
 - `keep_pml_modes` (bool): With a PML, modes with more than half of `int |E|^2` inside the layers (PML and radiation modes) are dropped unless this is True; a bend makes the outer cladding look like a high index, so give `n_guess` near the expected index (e.g. the straight guide's).
 
-Returns a list of `FemMode`, sorted by decreasing Re(neff) (possibly fewer than `num_modes` when PML modes were dropped).
+Returns a list of `FemMode`, sorted by decreasing Re(neff): fewer than `num_modes` when PML modes were dropped, or, with a warning, when only the modes nearest `n_guess` converged (the others then lie in a cluster of nearly equal indices, such as the cladding modes of the window).
 
 ### `lightsim.fem.modes.three_wave_overlap`
 

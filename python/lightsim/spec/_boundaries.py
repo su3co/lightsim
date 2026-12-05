@@ -305,7 +305,7 @@ def GeometryMesh(
     return out
 
 
-def ExplicitMesh(x: Sequence[float], y: Sequence[float], z: Sequence[float]) -> dict:
+def ExplicitMesh(x: Sequence[float] | None, y: Sequence[float] | None, z: Sequence[float] | None = None) -> dict:
     """Mesh given by its node coordinates.
 
     ``x``, ``y`` and ``z`` are increasing lists of the cell edges (m) along
@@ -314,9 +314,19 @@ def ExplicitMesh(x: Sequence[float], y: Sequence[float], z: Sequence[float]) -> 
     absorbing layers are added outside them with the size of the outermost
     cell. :meth:`Simulation.frozen_mesh` returns the grid of a simulation in
     this form.
+
+    A 2-D simulation has no nodes along its invariant axis: leave that axis
+    out, ``ExplicitMesh(x, y)`` when the fields do not depend on z, or pass
+    ``None`` in its place (``ExplicitMesh(x, None, z)`` for
+    ``invariant_axis="y"``).
     """
     out = {"type": "explicit"}
-    for k, v in zip("xyz", (x, y, z)):
+    given = dict(zip("xyz", (x, y, z)))
+    if sum(v is None for v in given.values()) > 1:
+        raise ValueError("explicit mesh: only one axis, the invariant axis of a 2-D simulation, may be left out")
+    for k, v in given.items():
+        if v is None:
+            continue
         nodes = [float(c) for c in v]
         if len(nodes) < 2 or any(b <= a for a, b in zip(nodes[:-1], nodes[1:])):
             raise ValueError(f"explicit mesh: the {k} nodes must be at least two increasing coordinates")

@@ -37,7 +37,9 @@ impl Default for EigOptions {
     }
 }
 
-/// Eigenpairs: eigenvalues closest to sigma first.
+/// Eigenpairs: eigenvalues closest to sigma first. Fewer than asked for
+/// when the iteration reached its limit of restarts with only the nearest
+/// ones converged.
 #[derive(Clone, Debug)]
 pub struct EigResult {
     pub values: Vec<C>,
@@ -204,7 +206,16 @@ pub fn arnoldi(
             .iter()
             .all(|&i| beta_true * vecs[i][m - 1].norm() <= opts.tol * vals[i].norm().max(1e-300));
         if conv || restart == opts.max_restarts {
-            if !conv {
+            // At the limit of restarts the pairs nearest the target that have converged are
+            // returned: the farther ones often lie in a cluster (the cladding modes below the
+            // guided modes of a waveguide), which the iteration separates slowly. With none
+            // converged there is nothing to return.
+            let done = if conv {
+                k
+            } else {
+                order[..k].iter().take_while(|&&i| beta_true * vecs[i][m - 1].norm() <= opts.tol * vals[i].norm().max(1e-300)).count()
+            };
+            if done == 0 {
                 bail!(
                     "Arnoldi did not converge in {} restarts ({} operator applications); try a better target index or more modes",
                     opts.max_restarts,
@@ -213,7 +224,7 @@ pub fn arnoldi(
             }
             let mut out_vals = vec![];
             let mut out_vecs = vec![];
-            for &i in &order[..k] {
+            for &i in &order[..done] {
                 let y = &vecs[i];
                 let mut x = vec![C::new(0.0, 0.0); n];
                 for (jj, vj) in v.iter().enumerate().take(m) {

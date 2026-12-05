@@ -126,6 +126,29 @@ def test_three_wave_overlap_in_an_x_cut_film():
         fem.solve_modes(mesh, 1550e-9, 1, eps={"LN": tilted})
 
 
+def test_guided_modes_come_back_when_cladding_modes_do_not_converge():
+    # A lithium niobate strip 200 nm wide at the top with 65 degree sidewalls, six modes asked for:
+    # three are guided, the others lie in the cluster of cladding modes of the window, where the
+    # eigen-solver may reach its limit of restarts. The guided ones are returned either way (this
+    # case used to end with an error).
+    import warnings
+
+    from lightsim.xsection import uniaxial
+
+    film, top = 0.15 * um, 0.2 * um
+    base = top + 2 * film / np.tan(np.radians(65))
+    g = fem.Geometry().add(fem.Rectangle(-1.6 * um, -1.3 * um, 1.6 * um, 1.3 * um + film), "clad", "SiO2", mesh_order=5)
+    g.add(fem.Trapezoid(0.0, base, top, 0.0, film), "core", "LN", size=10e-9, mesh_order=1)
+    mesh = g.mesh(default_size=0.08 * um)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        modes = fem.solve_modes(mesh, 523.5e-9, 6, eps={"LN": uniaxial("LiNbO3_o", "LiNbO3_e", (0.0, 1.0, 0.0))}, n_guess=2.0)
+    assert len(modes) == 6 or (3 <= len(modes) < 6 and any("converged" in str(w.message) for w in caught))
+    n_clad = ls.materials.refractive_index("SiO2", 523.5e-9).real
+    guided = [m.neff.real for m in modes if m.neff.real > n_clad + 0.01]
+    assert np.allclose(guided, [1.9012, 1.7382, 1.5098], atol=2e-3), guided
+
+
 def test_bend_mode_shift_and_pml_leaky():
     m = _strip_mesh(0.03 * um)
     straight = fem.solve_modes(m, 1.55e-6, 1, index={"Si": 3.4777, "SiO2": 1.444})[0]

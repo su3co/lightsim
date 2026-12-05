@@ -270,6 +270,14 @@ class Simulation:
         """
         r = self._resolve
         mesh = r(self.mesh)
+        if mesh.get("type") == "explicit":
+            missing = [k for k in "xyz" if k not in mesh]
+            if missing:
+                w = self.invariant_axis
+                if self.dimensions != 2 or missing != ["xyz"[w]]:
+                    raise ValueError(f"explicit mesh: the {' and '.join(missing)} nodes are missing (only the invariant axis of a 2-D simulation may be left out)")
+                # (nothing varies along this axis: one cell across the slab the model stands for)
+                mesh = dict(mesh, **{"xyz"[w]: [float(self.min[w]), float(self.max[w])]})
         d = {
             "name": self.name,
             "region": {"min": [float(v) for v in self.min], "max": [float(v) for v in self.max]},

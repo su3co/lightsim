@@ -6,7 +6,7 @@ mesh types build it:
 | type | Python | what sets the cells |
 |---|---|---|
 | `uniform` | `UniformMesh(dx)` | one spacing per axis |
-| `explicit` | `ExplicitMesh(x, y, z)` | the node lists you give |
+| `explicit` | `ExplicitMesh(x, y, z)` (`ExplicitMesh(x, y)` in 2-D) | the node lists you give |
 | `auto` | `AutoMesh(wavelength, steps_per_wavelength, ...)` | the index of the medium of each structure, graded |
 | `geometry` | `GeometryMesh(wavelength, steps_per_wavelength, ...)` | the geometry itself: faces, layers, gaps, metal edges, skin depths, graded |
 

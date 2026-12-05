@@ -241,6 +241,18 @@ where the angle brackets are averages over the cell. The filled fraction is
 computed exactly for boxes and polygons and by sampling for spheres and
 cylinders.
 
+Where two or more bodies cut the same cell (a ridge on a slab, a core on a
+substrate, layers that share a face, a hole in a film), the cell is composited
+from the geometry: every body counts with the part of the cell that it fills
+and that no later body covers. Bodies that share a face therefore leave no
+seam, and a structure may be drawn in whichever way is convenient. A rib of
+150 nm (index 2.1784 in silica, 80 nm left beside a ridge 1 um wide, at
+790 nm) drawn as a slab with a ridge on top of it, as a slab with a ridge that
+reaches down through it, and with the ridge in two layers gives the same mode
+index within 2e-4 on every mesh tried, and the finite-element value within
+2.3e-3 at 14 cells per wavelength, 4e-4 at 24 and 1.4e-4 with 10 nm cells
+([`benchmarks/subpixel/shared_faces.py`](https://github.com/su3co/lightsim/tree/main/benchmarks/subpixel)).
+
 The effect is visible in the effective index of the waveguide mode. The strip
 is 450 nm wide, so its sidewalls fall inside a cell on a 40 nm and on a 20 nm
 mesh:
@@ -355,9 +367,9 @@ What the measurements say, at cells of 40 to 10 nm:
   by 1.8 % against 0.7 % and that of a cylinder with E in the plane by 1.6 %
   against 0.9 %.
 
-With the tent, a cell that two or more bodies cover in part is composited
-from the geometry, so boxes and stacked layers that share a face leave no seam
-there. Metals and the other staircased media are staircased as before; media
+With the tent, as with the cell average, a sample that two or more bodies
+cover in part is composited from the geometry, so boxes and stacked layers
+that share a face leave no seam there. Metals and the other staircased media are staircased as before; media
 with an off-diagonal permittivity are staircased on both sides of their
 surface; the weight of the field component normal to a conducting sheet is
 folded back at the sheet instead of reaching across it. Bodies are not

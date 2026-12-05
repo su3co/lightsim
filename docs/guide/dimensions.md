@@ -74,7 +74,10 @@ What `dimensions=2` changes, compared with a 3-D simulation of the same
 region:
 
 - The grid has **one cell** along the invariant axis, whatever the mesh says,
-  and the boundaries along it are periodic, whatever `boundaries` says.
+  and the boundaries along it are periodic, whatever `boundaries` says. An
+  explicit mesh lists the nodes of the two other axes only:
+  `ExplicitMesh(x, y)`, or `None` in the place of another invariant axis
+  (`ExplicitMesh(x, None, z)`).
 - The time step follows the 2-D stability limit,
   $\Delta t = S / \bigl(c \sqrt{1/\Delta u_{\min}^2 + 1/\Delta v_{\min}^2}\bigr)$:
   22 % longer than in 3-D for cubic cells.

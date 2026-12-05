@@ -231,6 +231,37 @@ def test_frozen_mesh_survives_removing_structures():
         ls.ExplicitMesh([0, 1], [0, 0], [0, 1])
 
 
+def test_explicit_mesh_of_a_2d_simulation_has_two_axes():
+    """The invariant axis of a 2-D simulation has no nodes: it is left out of
+    an explicit mesh (before, a third list had to be made up for it)."""
+    x = np.arange(-2.0, 2.0 + 1e-9, 0.025) * um
+    y = np.concatenate([np.arange(-1.0, -0.025 - 1e-9, 0.025), np.arange(-0.025, 0.175 + 1e-9, 0.010), np.arange(0.2, 1.0 + 1e-9, 0.025)]) * um
+
+    def slab(mesh, **kw):
+        sim = ls.Simulation(min=[x[0], y[0]], max=[x[-1], y[-1]], mesh=mesh, run_time=1e-15, polarization="tm", **kw)
+        sim.add_structure(ls.Box([-1.0, 0.0], [1.0, 0.15 * um]), ls.Medium("film", n=2.0))
+        return sim
+
+    two = slab(ls.ExplicitMesh(x, y))
+    three = slab(ls.ExplicitMesh(x, y, [-1.0, 1.0]))
+    assert all(np.array_equal(a, b) for a, b in zip(two.grid()[:2], three.grid()[:2]))
+    assert two.time_info() == three.time_info()
+    line = (0, 0.0, [0.0, -0.9 * um], [0.0, 0.9 * um], ls.C0 / (1.55 * um))
+    assert ls.solve_modes(two, *line, num_modes=1)[0].neff == ls.solve_modes(three, *line, num_modes=1)[0].neff
+    # another invariant axis: None in its place
+    assert "y" not in ls.ExplicitMesh(x, None, y)
+    sim = ls.Simulation(min=[x[0], y[0]], max=[x[-1], y[-1]], mesh=ls.ExplicitMesh(x, None, y), run_time=1e-15, polarization="tm", invariant_axis="y")
+    gx, _, gz = sim.grid()
+    assert len(gz) > len(y) and np.isclose(np.diff(gz).min(), 0.010 * um)
+    # the axis left out must be the invariant one, and a 3-D simulation needs all three
+    with pytest.raises(ValueError, match="invariant axis"):
+        slab(ls.ExplicitMesh(x, None, y)).grid()
+    with pytest.raises(ValueError, match="invariant axis"):
+        ls.Simulation(min=[x[0], y[0], 0.0], max=[x[-1], y[-1], 1 * um], mesh=ls.ExplicitMesh(x, y), run_time=1e-15).grid()
+    with pytest.raises(ValueError, match="only one axis"):
+        ls.ExplicitMesh(x, None, None)
+
+
 def test_duplicate_monitor_names_are_an_error():
     """Two monitors with one name overwrote each other in the results, and a
     flux monitor sharing its name with a field monitor crashed the core."""
