@@ -73,6 +73,14 @@
         "label": "Fidelity to the 4 × 4 Fourier matrix",
         "value": "0.986"
       }
+    },
+    {
+      "slug": "hybrid-entangled-photon-source",
+      "text": "A published thin-film lithium niobate source of entangled photon pairs, reproduced number by number: here the coupler that separates the two photons.",
+      "key": {
+        "label": "Pair rate at 35 µW of guided pump (reported: about 100 MHz)",
+        "value": "78 MHz"
+      }
     }
   ],
   "install": {
