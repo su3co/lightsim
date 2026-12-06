@@ -2,7 +2,7 @@
 
 [![docs](https://img.shields.io/badge/docs-developer.su3labs.com-blue)](https://developer.su3labs.com/lightsim/)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/su3co/lightsim/blob/main/LICENSE)
-[![version 0.1.2](https://img.shields.io/badge/version-0.1.2-orange)](https://github.com/su3co/lightsim/blob/main/Cargo.toml)
+[![version 0.1.3](https://img.shields.io/badge/version-0.1.3-orange)](https://github.com/su3co/lightsim/blob/main/Cargo.toml)
 [![rust](https://github.com/su3co/lightsim/actions/workflows/rust.yml/badge.svg)](https://github.com/su3co/lightsim/actions/workflows/rust.yml)
 [![wheels](https://github.com/su3co/lightsim/actions/workflows/workflow.yml/badge.svg)](https://github.com/su3co/lightsim/actions/workflows/workflow.yml)
 

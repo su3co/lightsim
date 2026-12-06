@@ -883,7 +883,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "lightsim-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "cuda-core",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "approx",
@@ -913,7 +913,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-cuda"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "cuda-core",
@@ -925,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-eo"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "lightsim-core",
@@ -939,7 +939,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-fem"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "faer",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-py"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "cuda-core",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-quantum"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "nalgebra",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-quantum-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "lightsim-quantum",
@@ -997,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-quantum-cuda"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "cuda-core",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-quantum-py"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "lightsim-quantum",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-quantum-wgpu"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "lightsim-quantum",
@@ -1036,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "lightsim-wgpu"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "lightsim-core",

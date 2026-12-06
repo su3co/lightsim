@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - Windows: wheels for x86-64, with the CPU and the portable GPU backend
   (any GPU with a Vulkan driver). The Rust tests and the quantum validation
