@@ -274,7 +274,8 @@ platform has. It combines with `--features cuda`. The double-precision build
 (`--features f64`) is CPU only.
 
 The wheels the release workflow builds carry the backend: Linux wheels with
-`cuda,vulkan`, macOS wheels with `metal` (2.2 to 2.5 MB more per wheel). On a
+`cuda,vulkan`, Windows wheels with `vulkan`, macOS wheels with `metal` (2.2
+to 2.5 MB more per wheel). On a
 machine without a Vulkan loader or GPU such a wheel runs on the CPU as
 before; asking for `"vulkan:0"` or `"metal:0"` there raises an error that
 says no such device exists. With a Metal or Vulkan GPU present and no CUDA

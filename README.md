@@ -49,9 +49,10 @@ pip install lightsim
 ```
 
 Wheels for Linux (x86-64 and arm64: the CPU, NVIDIA GPUs through CUDA with
-only the driver installed, and any GPU with a Vulkan driver) and macOS
-(Apple silicon and Intel: the CPU and the Mac's GPU through Metal), for
-Python 3.10 and newer. The package holds the Python API and the `lightsim`
+only the driver installed, and any GPU with a Vulkan driver), macOS
+(Apple silicon and Intel: the CPU and the Mac's GPU through Metal) and
+Windows (x86-64: the CPU and any GPU with a Vulkan driver), for Python 3.10
+and newer. The package holds the Python API and the `lightsim`
 command:
 
 ```bash

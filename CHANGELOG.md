@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Windows: wheels for x86-64, with the CPU and the portable GPU backend
+  (any GPU with a Vulkan driver). The Rust tests and the quantum validation
+  run on Windows in CI as on Linux and macOS.
+- The command ends quietly when the program reading its output stops early
+  (`lightsim info | head`). Before, it ended with a panic and a Python
+  traceback, because Python ignores SIGPIPE.
+- CI runs the portable GPU kernels: the Linux test runners have a software
+  Vulkan driver (Mesa's llvmpipe), on which the smoke test runs every
+  simulation and compares it with the CPU.
+
 ## 0.1.2
 
 - Sub-pixel smoothing: a cell that two or more bodies cut is composited from

@@ -5,6 +5,9 @@ Run with `pytest python/tests` (uses the CPU backend unless LIGHTSIM_DEVICE is s
 
 import math
 import os
+import signal
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -369,3 +372,17 @@ def test_large_field_values_are_not_mistaken_for_an_instability():
     # the energy history is the same decay curve on every backend
     e = res.stats["energy"] / res.stats["energy"].max()
     assert e[-1] < 0.1 and e.max() == 1.0
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGPIPE"), reason="no SIGPIPE on this platform")
+def test_the_command_stops_quietly_when_its_reader_does():
+    """`lightsim info | head` used to end with a Rust panic and a Python
+    traceback: Python ignores SIGPIPE, so the write into the closed pipe
+    failed instead of ending the program. The reader here is gone before the
+    command writes anything."""
+    p = subprocess.Popen([sys.executable, "-m", "lightsim", "info"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p.stdout.close()
+    err = p.stderr.read().decode(errors="replace")
+    p.wait(timeout=120)
+    assert "Traceback" not in err and "panicked" not in err, err
+    assert p.returncode in (0, -signal.SIGPIPE), (p.returncode, err)

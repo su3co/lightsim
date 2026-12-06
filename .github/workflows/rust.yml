@@ -46,10 +46,14 @@ jobs:
       - run: cargo test --locked -p lightsim-wgpu -p lightsim-quantum-wgpu --lib
 
   test-core:
-    name: cargo test lightsim-core, lightsim-fem (CPU)
-    runs-on: ubuntu-24.04
+    name: cargo test lightsim-core, lightsim-fem (CPU, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +83,7 @@ jobs:
       - run: cargo test --locked -p lightsim-quantum --release
       - run: cargo build --locked --release -p lightsim-cli
       - name: Validation suite (118 cases against analytic results)
+        shell: bash
         run: ./target/release/lightsim quantum validate --json validate.json
       - name: Example documents
         shell: bash
@@ -98,6 +103,8 @@ jobs:
             feature: vulkan
           - os: macos-15
             feature: metal
+          - os: windows-2025
+            feature: vulkan
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,3 +115,4 @@ jobs:
           key: ${{ matrix.feature }}
       - run: cargo build --locked -p lightsim-cli --features ${{ matrix.feature }}
       - run: ./target/debug/lightsim info
+        shell: bash

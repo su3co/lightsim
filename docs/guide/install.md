@@ -22,6 +22,7 @@ on:
 | Linux aarch64 (Grace, GB10) | `manylinux_2_28_aarch64`, with GPU support | CPU; NVIDIA GPUs (CUDA); any GPU with a Vulkan driver |
 | macOS, Apple silicon | `macosx_11_0_arm64`, with Metal | CPU; the Apple GPU |
 | macOS, Intel | `macosx_10_13_x86_64`, with Metal | CPU; the Mac's GPU |
+| Windows x86_64 | `win_amd64`, with Vulkan | CPU; any GPU with a Vulkan driver (AMD, Intel, NVIDIA) |
 
 The Linux wheels need glibc 2.28 or later (RHEL 8, Ubuntu 20.04, Debian 10 and
 later). They contain the GPU backend and its kernels, and nothing from the
@@ -38,8 +39,8 @@ driver the same wheel runs on the CPU: `lightsim.devices()` lists only
 raises an error saying that no GPU is available.
 
 The wheels also carry the portable GPU backend ([Vulkan and
-Metal](portable-gpu.md)): Linux wheels run on AMD, Intel and NVIDIA GPUs
-through a Vulkan driver (`device="vulkan:0"`), macOS wheels on the Mac's GPU
+Metal](portable-gpu.md)): Linux and Windows wheels run on AMD, Intel and
+NVIDIA GPUs through a Vulkan driver (`device="vulkan:0"`), macOS wheels on the Mac's GPU
 through Metal (`device="metal:0"`). The Vulkan loader is opened at run time,
 when lightsim looks for Vulkan devices, so a machine without one runs the
 wheel on the CPU as before. Without a CUDA GPU, `device="auto"` picks a
@@ -59,9 +60,15 @@ wheel and every source build, with its GPU kernels in the builds that have a
 GPU backend. `pip install "lightsim[quantum]"` installs the same files as
 `pip install lightsim`: the name is there to say what is wanted.
 
-Other platforms (Windows, Linux on other architectures, older glibc) have no
-wheel; pip then builds the package from the source distribution, which
-needs the Rust toolchain (see below) and gives a CPU-only build.
+Other platforms (Linux on other architectures, older glibc, Windows on Arm)
+have no wheel; pip then builds the package from the source distribution,
+which needs the Rust toolchain (see below) and gives a CPU-only build.
+
+Every wheel is built and tested by the release workflow on its own platform,
+on machines without a GPU. There, a software Vulkan driver (Mesa's llvmpipe,
+on Linux) runs the portable GPU kernels and compares them with the CPU; the
+CUDA path and real GPUs are checked on NVIDIA, AMD and Apple hardware before
+each release.
 
 ## Build from source
 

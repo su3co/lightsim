@@ -68,10 +68,15 @@ def _kwargs(a) -> dict:
 
 
 def main(argv=None) -> int:
+    import signal
+
+    if argv is None and hasattr(signal, "SIGPIPE"):
+        # run as the command: a reader that stops early (`lightsim info | head`)
+        # ends it quietly, as it ends a program (Python ignores SIGPIPE, and the
+        # Rust side would then stop on the failed write with a traceback)
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in ("sparams", "layout-spec", "-h", "--help"):
-        import signal
-
         from . import _core
 
         # Ctrl-C ends the command at once, as it ends a program: the work is
