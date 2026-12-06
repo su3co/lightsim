@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - Sub-pixel smoothing: a cell that two or more bodies cut is composited from
   the geometry with the default weight too (the tent weight already did

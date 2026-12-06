@@ -195,7 +195,7 @@ CPU threads and the GPUs it can use with `lightsim info`. A CPU-only build
 prints:
 
 ```text
-lightsim 0.1.0 (10 threads)
+lightsim 0.1.2 (10 threads)
 (built without CUDA)
 ```
 
@@ -209,7 +209,7 @@ print(ls.devices())
 ```
 
 ```text
-0.1.0
+0.1.2
 ['cpu']
 ```
 
