@@ -5,6 +5,9 @@
 - Windows: wheels for x86-64, with the CPU and the portable GPU backend
   (any GPU with a Vulkan driver). The Rust tests and the quantum validation
   run on Windows in CI as on Linux and macOS.
+- Inverse design: a checkpoint read to resume an optimisation is closed at
+  once. It stayed open, and on Windows the next checkpoint could not replace
+  it (found by the first Windows CI run).
 - The command ends quietly when the program reading its output stops early
   (`lightsim info | head`). Before, it ended with a panic and a Python
   traceback, because Python ignores SIGPIPE.

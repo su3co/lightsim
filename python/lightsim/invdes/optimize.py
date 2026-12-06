@@ -208,12 +208,13 @@ def optimize(
     best = (-np.inf, rho.copy())
     start = 0
     if checkpoint and os.path.exists(checkpoint):
-        ck = np.load(checkpoint)
-        rho, m, v, t_adam = ck["rho"], ck["m"], ck["v"], int(ck["t_adam"])
-        for k in hist:
-            hist[k] = list(ck["hist_" + k])
+        # (read and closed at once: an open checkpoint could not be replaced by the next one on Windows)
+        with np.load(checkpoint) as ck:
+            rho, m, v, t_adam = ck["rho"], ck["m"], ck["v"], int(ck["t_adam"])
+            for k in hist:
+                hist[k] = list(ck["hist_" + k])
+            best = (float(ck["best_fom"]), ck["best_rho"])
         start = len(hist["iteration"])
-        best = (float(ck["best_fom"]), ck["best_rho"])
         if verbose:
             print(f"resumed from {checkpoint} at iteration {start}", flush=True)
     sign = 1.0 if maximize else -1.0
